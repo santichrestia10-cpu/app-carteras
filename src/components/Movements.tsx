@@ -75,7 +75,7 @@ const AMOUNT_LABEL: Partial<Record<TxType, string>> = {
   deposit: "Monto que ingresó", withdrawal: "Monto que retiraste", dividend: "Dividendo cobrado", interest: "Interés cobrado",
   tax: "Impuesto o retención", fee: "Comisión cobrada", capital_return: "Capital devuelto",
 };
-const num = (v: string) => { const n = Number(v.replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
+const num = (v: string) => { if (!v.trim()) return null; const n = Number(v.replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
 const today = () => new Date().toISOString().slice(0, 10);
 const blank = (currency: string): Draft => ({ date: today(), type: "buy", symbol: "", quantity: "", price: "", fees: "", amount: "", currency, description: "" });
 
@@ -97,7 +97,9 @@ function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; curre
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const set = (k: keyof Draft) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
+  // Si se cambia cantidad, precio o comisión, el total vuelve a calcularse (se descarta el de la captura).
+  const set = (k: keyof Draft) => (e: { target: { value: string } }) =>
+    setD({ ...d, [k]: e.target.value, ...(TRADE.includes(d.type) && ["quantity", "price", "fees"].includes(k) ? { amount: "" } : {}) });
   const trade = TRADE.includes(d.type);
   const q = num(d.quantity), p = num(d.price), fee = num(d.fees) ?? 0;
   const total = d.amount ? num(d.amount) : q != null && p != null ? q * p + (d.type === "sell" ? -fee : fee) : null;
