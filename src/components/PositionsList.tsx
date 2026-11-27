@@ -6,7 +6,8 @@ import { ASSET_TYPE_LABEL, type AssetType } from "@/lib/model";
 import type { ValuedPosition } from "@/lib/portfolio";
 import { money, moneySigned, pct, price, qty, tone } from "@/lib/format";
 import { colorFor } from "./colors";
-import PositionChart from "./PositionChart";
+import PositionChart, { prefetchCharts, type ChartInput } from "./PositionChart";
+import { isLocalListing } from "@/lib/fx";
 
 type Sort = "value" | "pct_asc" | "pct_desc" | "weight" | "az";
 
@@ -21,6 +22,11 @@ export default function PositionsList({ portfolioId, currency, positions, notes,
   useEffect(() => {
     if (initialOpen) document.getElementById(`pos-${initialOpen}`)?.scrollIntoView({ block: "center" });
   }, [initialOpen]);
+  // Precarga en segundo plano los gráficos (primero los de mayor valor), así abren al instante.
+  useEffect(() => {
+    const id = setTimeout(() => prefetchCharts(positions.map((p) => chartInput(portfolioId, p, currency))), 600);
+    return () => clearTimeout(id);
+  }, [positions, portfolioId, currency]);
   const types = useMemo(() => [...new Set(positions.map((p) => p.assetType))], [positions]);
   const maxW = Math.max(...positions.map((p) => p.weight ?? 0), 0.0001);
 
@@ -112,7 +118,7 @@ function Detail({ p, currency, portfolioId, note, trades }: { p: ValuedPosition;
   return (
     <div className="stack-sm" style={{ gap: 10 }}>
       <div style={{ paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
-        <PositionChart portfolioId={portfolioId} symbol={p.symbol} currency={currency} />
+        <PositionChart input={chartInput(portfolioId, p, currency)} currency={currency} />
       </div>
       <div className="grid3" style={{ paddingTop: 10, borderTop: "1px solid var(--line-soft)", fontSize: 12 }}>
         <div className="stack-sm" style={{ gap: 2 }}><span className="muted">Precio prom.</span><span className="strong num">{p.costBasis != null && p.quantity ? price(p.costBasis / p.quantity, currency) : "—"}</span></div>
@@ -139,4 +145,8 @@ function Detail({ p, currency, portfolioId, note, trades }: { p: ValuedPosition;
       <Link href={`/carteras/${portfolioId}/movimientos?ticker=${encodeURIComponent(p.symbol)}`} className="btn" style={{ height: 40, fontSize: 13 }}>Operaciones ({trades})</Link>
     </div>
   );
+}
+
+function chartInput(portfolioId: string, p: ValuedPosition, currency: string): ChartInput {
+  return { portfolioId, symbol: p.symbol, quantity: p.quantity, price: p.price, cost: p.costBasis, local: isLocalListing(p.currency, currency) };
 }

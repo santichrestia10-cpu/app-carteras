@@ -5,9 +5,35 @@ import { date, money, price, qty } from "@/lib/format";
 
 type Pt = { date: string; value: number; price: number; quantity: number };
 type Trade = { date: string; type: "buy" | "sell" | "split"; quantity: number | null; price: number | null; amount: number | null };
-type Data = { points: Pt[]; trades: Trade[]; cost?: number | null; note: string | null };
+type Data = { points: Pt[]; trades: Trade[]; cost?: number | null; note: string | null; retry?: boolean };
+export type ChartInput = { portfolioId: string; symbol: string; quantity: number; price: number | null; cost: number | null; local: boolean };
 
-export default function PositionChart({ portfolioId, symbol, currency }: { portfolioId: string; symbol: string; currency: string }) {
+// Caché en memoria: una posición ya vista (o precargada) abre al instante.
+const cache = new Map<string, Promise<Data>>();
+const keyOf = (i: ChartInput) => `${i.portfolioId}|${i.symbol}|${i.quantity}`;
+
+export function loadChart(i: ChartInput): Promise<Data> {
+  const k = keyOf(i);
+  const hit = cache.get(k);
+  if (hit) return hit;
+  const qs = new URLSearchParams({ s: i.symbol, q: String(i.quantity), ...(i.price != null ? { p: String(i.price) } : {}), ...(i.cost != null ? { c: String(i.cost) } : {}), ...(i.local ? { local: "1" } : {}) });
+  const req = fetch(`/api/carteras/${i.portfolioId}/posicion?${qs}`)
+    .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j as Data; })
+    .then((d) => { if (d.retry) cache.delete(k); return d; })
+    .catch((e) => { cache.delete(k); throw e; });
+  cache.set(k, req);
+  return req;
+}
+
+/** Precarga en segundo plano, de a una, los gráficos de una lista de posiciones. */
+export async function prefetchCharts(list: ChartInput[]) {
+  for (const i of list) {
+    try { await loadChart(i); } catch { /* se reintenta al abrir */ }
+  }
+}
+
+export default function PositionChart({ input, currency }: { input: ChartInput; currency: string }) {
+  const { symbol } = input;
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -16,12 +42,14 @@ export default function PositionChart({ portfolioId, symbol, currency }: { portf
 
   useEffect(() => {
     let alive = true;
-    fetch(`/api/carteras/${portfolioId}/posicion?s=${encodeURIComponent(symbol)}`)
-      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j as Data; })
-      .then((d) => alive && setData(d))
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = () => loadChart(input)
+      .then((d) => { if (!alive) return; setData(d); if (d.retry) timer = setTimeout(run, 20_000); })
       .catch((e: Error) => alive && setError(e.message || "No se pudo cargar el gráfico."));
-    return () => { alive = false; };
-  }, [portfolioId, symbol]);
+    run();
+    return () => { alive = false; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [input.portfolioId, input.symbol, input.quantity]);
 
   if (error) return <div className="xs muted">{error}</div>;
   if (!data) return <div className="sk" style={{ height: 170, borderRadius: 12 }} aria-label="Cargando gráfico" />;
