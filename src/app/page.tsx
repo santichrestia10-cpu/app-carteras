@@ -1,69 +1,88 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import Link from "next/link";
+import { signOut } from "./actions";
+import { listPortfolios, loadPortfolio } from "@/lib/data";
+import { money, moneySigned, pct, date, tone } from "@/lib/format";
+import { ASSET_TYPE_LABEL } from "@/lib/model";
+import { createClient } from "@/lib/supabase/server";
+import { Clock, Plus, User } from "@/components/icons";
+import { colorFor } from "@/components/colors";
 
-export default function Home() {
+export const metadata = { title: "Mis carteras" };
+
+export default async function Home() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const portfolios = await listPortfolios();
+  const views = (await Promise.all(portfolios.map((p) => loadPortfolio(p.id, { benchmark: false })))).filter((v) => v != null);
+  const withData = views.filter((v) => v.valuation.total > 0);
+  const byCurrency = new Map<string, number>();
+  withData.forEach((v) => byCurrency.set(v.portfolio.base_currency, (byCurrency.get(v.portfolio.base_currency) ?? 0) + v.valuation.total));
+  const stale = views.filter((v) => v.daysSinceDocument != null && v.daysSinceDocument > 14);
+  const name = (user?.user_metadata?.name as string | undefined) || user?.email?.split("@")[0] || "";
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="page">
+      <header className="row" style={{ alignItems: "center" }}>
+        <div className="stack-sm" style={{ gap: 2 }}>
+          <span className="small muted">Hola,</span>
+          <span style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 600 }}>{name}</span>
         </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <form action={signOut}><button className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión"><User size={20} /></button></form>
+      </header>
+
+      <section className="card dark stack-sm" style={{ padding: 22, borderRadius: 20 }}>
+        <span className="label muted">Patrimonio total</span>
+        {byCurrency.size === 0 && <span className="big">—</span>}
+        {[...byCurrency].map(([cur, total]) => <span key={cur} className="big">{money(total, cur)}</span>)}
+        <span className="small muted">{withData.length} {withData.length === 1 ? "cartera" : "carteras"} con datos{views.some((v) => v.hasLivePrices) ? " · precios en vivo" : ""}</span>
+      </section>
+
+      <h2 className="h2" style={{ fontSize: 18 }}>Mis carteras</h2>
+      <div className="stack">
+        {views.map((v) => (
+          <Link key={v.portfolio.id} href={`/carteras/${v.portfolio.id}`} className="card card-link stack">
+            <div className="row" style={{ alignItems: "flex-start" }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
+                <div style={{ width: 40, height: 40, borderRadius: 10, background: "var(--accent-soft)", color: "var(--accent)", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                  {v.portfolio.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+                </div>
+                <div className="stack-sm ellipsis" style={{ gap: 2 }}>
+                  <span className="strong ellipsis">{v.portfolio.name}</span>
+                  <span className="small muted">{[v.portfolio.platform, v.portfolio.base_currency].filter(Boolean).join(" · ")}</span>
+                </div>
+              </div>
+              <span className="strong num" style={{ fontFamily: "var(--display)", fontSize: 17 }}>{v.valuation.total ? money(v.valuation.total, v.portfolio.base_currency) : "—"}</span>
+            </div>
+            {v.valuation.total > 0 && (
+              <div className="bar thin" aria-label="Composición">
+                {v.valuation.byAssetType.map((g) => <div key={g.key} title={ASSET_TYPE_LABEL[g.key]} style={{ width: `${g.weight * 100}%`, background: colorFor(g.key) }} />)}
+              </div>
+            )}
+            {v.net != null && (
+              <div className="row small"><span className="muted">vs aportes</span><span className={`strong ${tone(v.net)}`}>{moneySigned(v.net, v.portfolio.base_currency)} ({pct(v.netPct)})</span></div>
+            )}
+            <div className="row xs muted">
+              <span>{v.lastSnapshot ? `Último corte: ${date(v.lastSnapshot.as_of)}` : "Sin documentos cargados"}</span>
+              <span style={{ color: "#b45309", fontWeight: 500 }}>{v.lastSnapshot ? "Actualizar" : "Cargar"}</span>
+            </div>
+          </Link>
+        ))}
+
+        <Link href="/carteras/nueva" className="card-link" style={{ border: "1.5px dashed #b8c0cc", borderRadius: 16, padding: "20px 16px", display: "flex", gap: 14, alignItems: "center" }}>
+          <div className="icon-btn" style={{ width: 40, height: 40, color: "var(--accent)" }}><Plus size={18} /></div>
+          <div className="stack-sm" style={{ gap: 3 }}>
+            <span className="strong">Agregar cartera</span>
+            <span className="small muted" style={{ lineHeight: 1.4 }}>Subí el resumen o los balances de cualquier broker o banco: Excel, CSV o PDF.</span>
+          </div>
+        </Link>
+      </div>
+
+      {stale.map((v) => (
+        <div key={v.portfolio.id} className="card" style={{ display: "flex", gap: 12, alignItems: "center", marginTop: "auto" }}>
+          <span style={{ color: "#b45309" }}><Clock size={20} /></span>
+          <span className="small" style={{ lineHeight: 1.4 }}>{v.portfolio.name} no recibe documentos hace {v.daysSinceDocument} días. Los dividendos e intereses de ese período no están incluidos.</span>
         </div>
-      </main>
-    </div>
+      ))}
+    </main>
   );
 }

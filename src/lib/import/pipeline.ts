@@ -1,0 +1,124 @@
+/**
+ * Recibe uno o varios archivos subidos y devuelve un lote listo para revisar:
+ * lee cada archivo (lector tabular o IA), los combina y los compara con el
+ * estado actual de la cartera.
+ */
+import { AppExportSchema, CanonicalImportSchema, type CanonicalImport, type Holding, type ParsedDocument } from "../model";
+import { txKey } from "../keys";
+export { txKey };
+import { aiAvailable, extractWithAi } from "./ai";
+import { detectFormat, readTabular, sheetsToText } from "./readers";
+import { guessPlatform, parseSheets } from "./tabular";
+
+export interface UploadedFile {
+  name: string;
+  type?: string | null;
+  buffer: ArrayBuffer;
+}
+
+function toBase64(buf: ArrayBuffer): string {
+  return Buffer.from(buf).toString("base64");
+}
+
+export async function parseDocument(file: UploadedFile): Promise<ParsedDocument> {
+  const fmt = detectFormat(file.name, file.type);
+  if (fmt === "xlsx" || fmt === "csv") {
+    const sheets = await readTabular(file.name, file.buffer);
+    const platform = guessPlatform(sheets);
+    const res = parseSheets(sheets, file.name);
+    if (res) {
+      return { fileName: file.name, kind: res.kind, method: "tabular", data: { ...res.data, platform: res.data.platform ?? platform }, warnings: res.warnings };
+    }
+    if (!aiAvailable()) {
+      return { fileName: file.name, kind: "unknown", method: "tabular", data: emptyImport(), warnings: ["No se reconoció la estructura de la planilla y la lectura con IA no está configurada."] };
+    }
+    const ai = await extractWithAi({ fileName: file.name, text: sheetsToText(sheets) });
+    return { fileName: file.name, method: "ai", ...ai, data: { ...ai.data, platform: ai.data.platform ?? platform } };
+  }
+  if (fmt === "pdf") {
+    const ai = await extractWithAi({ fileName: file.name, pdfBase64: toBase64(file.buffer) });
+    return { fileName: file.name, method: "ai", ...ai };
+  }
+  if (fmt === "image") {
+    const ext = file.name.toLowerCase().split(".").pop();
+    const mediaType = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/jpeg";
+    const ai = await extractWithAi({ fileName: file.name, image: { base64: toBase64(file.buffer), mediaType } });
+    return { fileName: file.name, method: "ai", ...ai };
+  }
+  if (fmt === "text" && file.name.toLowerCase().endsWith(".json")) {
+    // Archivo de migración propio o datos ya en formato canónico: no hace falta IA.
+    try {
+      const json = JSON.parse(new TextDecoder().decode(file.buffer));
+      const app = AppExportSchema.safeParse(json);
+      if (app.success) {
+        const d = app.data.import;
+        return { fileName: file.name, kind: d.holdings.length ? "holdings" : "transactions", method: "tabular", data: d, warnings: [], history: app.data.history };
+      }
+      const canon = CanonicalImportSchema.safeParse(json);
+      if (canon.success) return { fileName: file.name, kind: canon.data.holdings.length ? "holdings" : "transactions", method: "tabular", data: canon.data, warnings: [] };
+    } catch {
+      // No es JSON válido: se intenta con IA abajo.
+    }
+  }
+  if (fmt === "text") {
+    const ai = await extractWithAi({ fileName: file.name, text: new TextDecoder().decode(file.buffer).slice(0, 200_000) });
+    return { fileName: file.name, method: "ai", ...ai };
+  }
+  return { fileName: file.name, kind: "unknown", method: "tabular", data: emptyImport(), warnings: ["Tipo de archivo no soportado. Usá Excel, CSV, PDF o una imagen."] };
+}
+
+export function emptyImport(): CanonicalImport {
+  return { platform: null, accountName: null, currency: "USD", asOf: null, holdings: [], transactions: [], cash: null };
+}
+
+
+/**
+ * Combina los documentos de una carga. Las tenencias salen del documento de
+ * tenencias más reciente; los costos se completan con el de lotes/resultados;
+ * los movimientos se suman sin duplicar.
+ */
+export function mergeDocuments(docs: ParsedDocument[]): CanonicalImport {
+  const out = emptyImport();
+  const holdingDocs = docs.filter((d) => d.kind === "holdings" || d.kind === "statement");
+  const gainDocs = docs.filter((d) => d.kind === "gains");
+  const primary = [...holdingDocs, ...gainDocs].sort((a, b) => (b.data.asOf ?? "").localeCompare(a.data.asOf ?? ""))[0];
+
+  const map = new Map<string, Holding>();
+  if (primary) primary.data.holdings.forEach((h) => map.set(h.symbol, { ...h }));
+  for (const g of gainDocs) {
+    if (g === primary) continue;
+    for (const h of g.data.holdings) {
+      const cur = map.get(h.symbol);
+      if (cur && cur.costBasis == null && h.costBasis != null && Math.abs(h.quantity - cur.quantity) < 1e-6) cur.costBasis = h.costBasis;
+      // Los códigos de efectivo cambian entre reportes (FORS / MMFFORS): no se suman.
+    }
+  }
+  // Si el documento principal no trae costos pero otro sí, por símbolo y cantidad.
+  for (const d of docs) {
+    if (d === primary) continue;
+    for (const h of d.data.holdings) {
+      const cur = map.get(h.symbol);
+      if (cur && cur.costBasis == null && h.costBasis != null && Math.abs(h.quantity - cur.quantity) < 1e-6) cur.costBasis = h.costBasis;
+    }
+  }
+  out.holdings = [...map.values()];
+
+  const seen = new Set<string>();
+  for (const d of docs) {
+    for (const t of d.data.transactions) {
+      const k = txKey(t);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.transactions.push(t);
+    }
+  }
+  out.transactions.sort((a, b) => a.date.localeCompare(b.date));
+
+  const ref = primary ?? docs[0];
+  out.platform = docs.map((d) => d.data.platform).find(Boolean) ?? null;
+  out.accountName = docs.map((d) => d.data.accountName).find(Boolean) ?? null;
+  out.currency = ref?.data.currency ?? "USD";
+  out.asOf = primary?.data.asOf ?? out.transactions.at(-1)?.date ?? null;
+  out.cash = primary ? out.holdings.filter((h) => h.assetType === "cash").reduce((s, h) => s + (h.marketValue ?? h.quantity), 0) : null;
+  return out;
+}

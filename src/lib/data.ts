@@ -1,0 +1,121 @@
+import "server-only";
+/**
+ * Lectura de la base y armado de la vista de cada cartera.
+ * Todo con el cliente del usuario: la seguridad por fila filtra lo ajeno.
+ */
+import type { AssetType, Holding, Transaction, TxType } from "./model";
+import { benchmarkValue, buildState, netContributions, value, type Valuation } from "./portfolio";
+import { getCloses, getQuotes } from "./prices";
+import { createClient } from "./supabase/server";
+
+export interface PortfolioRow {
+  id: string;
+  name: string;
+  platform: string | null;
+  base_currency: string;
+  benchmark: string;
+  created_at: string;
+}
+
+export interface SnapshotRow {
+  id: string;
+  as_of: string;
+  cash: number;
+  total_value: number | null;
+  net_contributions: number | null;
+  benchmark_value: number | null;
+  source: string;
+}
+
+type HoldingRow = { symbol: string; name: string | null; asset_type: string; quantity: number; price: number | null; market_value: number | null; cost_basis: number | null; currency: string | null };
+type TxRow = { id: string; date: string; type: string; symbol: string | null; quantity: number | null; price: number | null; fees: number | null; amount: number | null; currency: string | null; description: string | null };
+
+const n = (v: unknown) => (v == null ? null : Number(v));
+
+export function toHolding(r: HoldingRow): Holding {
+  return { symbol: r.symbol, name: r.name, assetType: r.asset_type as AssetType, quantity: Number(r.quantity), price: n(r.price), marketValue: n(r.market_value), costBasis: n(r.cost_basis), currency: r.currency };
+}
+
+export function toTx(r: TxRow): Transaction & { id: string } {
+  return { id: r.id, date: r.date, type: r.type as TxType, symbol: r.symbol, quantity: n(r.quantity), price: n(r.price), fees: n(r.fees), amount: n(r.amount), currency: r.currency, description: r.description };
+}
+
+export async function listPortfolios() {
+  const supabase = await createClient();
+  const { data } = await supabase.from("portfolios").select("id, name, platform, base_currency, benchmark, created_at").order("created_at");
+  return (data ?? []) as PortfolioRow[];
+}
+
+export interface PortfolioView {
+  portfolio: PortfolioRow;
+  snapshots: SnapshotRow[];
+  lastSnapshot: SnapshotRow | null;
+  transactions: (Transaction & { id: string })[];
+  valuation: Valuation;
+  contributions: number;
+  net: number | null;
+  netPct: number | null;
+  benchmark: { value: number | null; diff: number | null; symbol: string };
+  notes: Record<string, string>;
+  changeSinceLast: { amount: number; pct: number; date: string } | null;
+  daysSinceDocument: number | null;
+  hasLivePrices: boolean;
+}
+
+export async function loadPortfolio(id: string, opts: { benchmark?: boolean } = {}): Promise<PortfolioView | null> {
+  const supabase = await createClient();
+  const { data: portfolio } = await supabase.from("portfolios").select("id, name, platform, base_currency, benchmark, created_at").eq("id", id).maybeSingle();
+  if (!portfolio) return null;
+
+  const [{ data: snaps }, { data: txs }, { data: notes }] = await Promise.all([
+    supabase.from("snapshots").select("id, as_of, cash, total_value, net_contributions, benchmark_value, source").eq("portfolio_id", id).order("as_of"),
+    supabase.from("transactions").select("id, date, type, symbol, quantity, price, fees, amount, currency, description").eq("portfolio_id", id).order("date"),
+    supabase.from("notes").select("symbol, body").eq("portfolio_id", id),
+  ]);
+  const snapshots = (snaps ?? []).map((s) => ({ ...s, cash: Number(s.cash), total_value: n(s.total_value), net_contributions: n(s.net_contributions), benchmark_value: n(s.benchmark_value) })) as SnapshotRow[];
+  const transactions = (txs ?? []).map((r) => toTx(r as TxRow));
+  // Las tenencias salen del último corte con detalle (no de los puntos migrados).
+  const last = snapshots.filter((s) => s.source !== "import").at(-1) ?? null;
+
+  let holdings: Holding[] = [];
+  if (last) {
+    const { data } = await supabase.from("holdings").select("symbol, name, asset_type, quantity, price, market_value, cost_basis, currency").eq("snapshot_id", last.id);
+    holdings = (data ?? []).map((r) => toHolding(r as HoldingRow));
+  }
+  const state = buildState(last ? { asOf: last.as_of, holdings } : null, transactions);
+  const quotes = await getQuotes(state.positions.filter((p) => p.assetType !== "cash").map((p) => p.symbol));
+  const valuation = value(state, quotes);
+  const contributions = netContributions(transactions);
+  const net = contributions ? valuation.total - contributions : null;
+
+  let bench: number | null = null;
+  if (opts.benchmark !== false && contributions) {
+    const flows = transactions.filter((t) => t.type === "deposit" || t.type === "withdrawal");
+    const closes = await getCloses(portfolio.benchmark, flows.map((t) => t.date));
+    const now = (await getQuotes([portfolio.benchmark]))[portfolio.benchmark]?.price ?? null;
+    bench = benchmarkValue(flows, (d) => closes[d] ?? null, now);
+  }
+
+  const prevTotal = snapshots.filter((s) => s.total_value != null).at(-1);
+  const changeSinceLast = prevTotal?.total_value
+    ? { amount: valuation.total - prevTotal.total_value, pct: (valuation.total - prevTotal.total_value) / prevTotal.total_value, date: prevTotal.as_of }
+    : null;
+  const { data: lastDoc } = await supabase.from("documents").select("created_at").eq("portfolio_id", id).eq("status", "confirmed").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const refDate = lastDoc?.created_at ?? null;
+
+  return {
+    portfolio: portfolio as PortfolioRow,
+    snapshots,
+    lastSnapshot: last,
+    transactions,
+    valuation,
+    contributions,
+    net,
+    netPct: net != null && contributions ? net / contributions : null,
+    benchmark: { value: bench, diff: bench != null ? valuation.total - bench : null, symbol: portfolio.benchmark },
+    notes: Object.fromEntries((notes ?? []).map((x) => [x.symbol, x.body])),
+    changeSinceLast,
+    daysSinceDocument: refDate ? Math.floor((Date.now() - Date.parse(refDate)) / 86400_000) : null,
+    hasLivePrices: valuation.positions.some((p) => p.priceSource === "live"),
+  };
+}

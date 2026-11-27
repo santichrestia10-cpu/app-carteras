@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Datos reales de clientes: nunca al repo
+tests/fixtures/private/
+.env*
+!.env.example

@@ -1,0 +1,122 @@
+import "server-only";
+/**
+ * Cotizaciones en vivo e historial de cierres, con caché en la base para no
+ * gastar el cupo gratuito de las APIs. Proveedores:
+ *  - Finnhub (FINNHUB_API_KEY): cotización en vivo de acciones/ETF de EE.UU.
+ *  - Twelve Data (TWELVEDATA_API_KEY): cotización e historial diario (para
+ *    comparar con el índice de referencia).
+ * Si no hay ninguno configurado, se usan los precios de los documentos.
+ */
+import type { Quote } from "./portfolio";
+import { createServiceClient } from "./supabase/server";
+
+const FRESH_MINUTES = 15;
+
+async function fetchJson(url: string): Promise<unknown> {
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function finnhubQuote(symbol: string): Promise<Quote | null> {
+  const key = process.env.FINNHUB_API_KEY;
+  if (!key) return null;
+  const d = (await fetchJson(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${key}`)) as { c?: number; dp?: number; t?: number };
+  if (!d.c) return null;
+  return { price: d.c, changePct: d.dp != null ? d.dp / 100 : null, asOf: d.t ? new Date(d.t * 1000).toISOString() : null };
+}
+
+async function twelveQuotes(symbols: string[]): Promise<Record<string, Quote>> {
+  const key = process.env.TWELVEDATA_API_KEY;
+  if (!key || !symbols.length) return {};
+  const d = (await fetchJson(`https://api.twelvedata.com/quote?symbol=${symbols.map(encodeURIComponent).join(",")}&apikey=${key}`)) as Record<string, unknown>;
+  const list: [string, Record<string, string>][] = symbols.length === 1 ? [[symbols[0], d as Record<string, string>]] : (Object.entries(d) as [string, Record<string, string>][]);
+  const out: Record<string, Quote> = {};
+  for (const [sym, q] of list) {
+    const price = Number(q?.close);
+    if (!Number.isFinite(price) || price <= 0) continue;
+    out[sym] = { price, changePct: q.percent_change != null ? Number(q.percent_change) / 100 : null, asOf: q.datetime ?? null };
+  }
+  return out;
+}
+
+export function pricesConfigured(): boolean {
+  return Boolean(process.env.FINNHUB_API_KEY || process.env.TWELVEDATA_API_KEY);
+}
+
+/** Cotizaciones actuales; usa la caché si tiene menos de 15 minutos. */
+export async function getQuotes(symbols: string[]): Promise<Record<string, Quote>> {
+  const unique = [...new Set(symbols.filter(Boolean))];
+  if (!unique.length) return {};
+  const db = createServiceClient();
+  const out: Record<string, Quote> = {};
+  let stale = unique;
+  if (db) {
+    const { data } = await db.from("quotes").select("symbol, price, change_pct, fetched_at").in("symbol", unique);
+    const limit = Date.now() - FRESH_MINUTES * 60_000;
+    for (const r of data ?? []) {
+      out[r.symbol] = { price: Number(r.price), changePct: r.change_pct == null ? null : Number(r.change_pct), asOf: r.fetched_at };
+    }
+    stale = unique.filter((s) => !data?.some((r) => r.symbol === s && new Date(r.fetched_at).getTime() > limit));
+  }
+  if (!stale.length || !pricesConfigured()) return out;
+
+  const fresh: Record<string, Quote> = {};
+  try {
+    if (process.env.FINNHUB_API_KEY) {
+      const results = await Promise.allSettled(stale.slice(0, 50).map((s) => finnhubQuote(s)));
+      results.forEach((r, i) => { if (r.status === "fulfilled" && r.value) fresh[stale[i]] = r.value; });
+    }
+    const missing = stale.filter((s) => !fresh[s]);
+    if (missing.length && process.env.TWELVEDATA_API_KEY) Object.assign(fresh, await twelveQuotes(missing.slice(0, 8)));
+  } catch {
+    // Si el proveedor falla, quedan los precios de la caché o de los documentos.
+  }
+  Object.assign(out, fresh);
+  if (db && Object.keys(fresh).length) {
+    await db.from("quotes").upsert(
+      Object.entries(fresh).map(([symbol, q]) => ({ symbol, price: q.price, change_pct: q.changePct ?? null, fetched_at: new Date().toISOString() })),
+    );
+  }
+  return out;
+}
+
+/**
+ * Cierre diario de un símbolo en cada fecha pedida (si la fecha no operó,
+ * el último cierre anterior). Guarda lo que trae para la próxima vez.
+ */
+export async function getCloses(symbol: string, dates: string[]): Promise<Record<string, number>> {
+  const wanted = [...new Set(dates)].sort();
+  if (!wanted.length) return {};
+  const db = createServiceClient();
+  const first = wanted[0];
+  const start = new Date(Date.parse(first) - 10 * 86400_000).toISOString().slice(0, 10);
+  let rows: { date: string; close: number }[] = [];
+  if (db) {
+    const { data } = await db.from("price_history").select("date, close").eq("symbol", symbol).gte("date", start).order("date");
+    rows = (data ?? []).map((r) => ({ date: r.date, close: Number(r.close) }));
+  }
+  const lookup = () => {
+    const out: Record<string, number> = {};
+    for (const d of wanted) {
+      const prev = rows.filter((r) => r.date <= d).at(-1);
+      if (prev && Date.parse(d) - Date.parse(prev.date) <= 7 * 86400_000) out[d] = prev.close;
+    }
+    return out;
+  };
+  let out = lookup();
+  const key = process.env.TWELVEDATA_API_KEY;
+  if (Object.keys(out).length === wanted.length || !key) return out;
+  try {
+    const d = (await fetchJson(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&start_date=${start}&outputsize=5000&apikey=${key}`)) as { values?: { datetime: string; close: string }[] };
+    const fetched = (d.values ?? []).map((v) => ({ date: v.datetime.slice(0, 10), close: Number(v.close) })).filter((v) => v.close > 0);
+    if (fetched.length) {
+      rows = fetched.sort((a, b) => a.date.localeCompare(b.date));
+      if (db) await db.from("price_history").upsert(fetched.map((r) => ({ symbol, ...r })));
+      out = lookup();
+    }
+  } catch {
+    // Sin historial: la comparación con el índice queda sin calcular.
+  }
+  return out;
+}
