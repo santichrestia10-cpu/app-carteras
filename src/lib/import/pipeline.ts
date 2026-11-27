@@ -36,7 +36,13 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 export async function parseDocument(file: UploadedFile): Promise<ParsedDocument> {
-  return fixFutureDate(await readDocument(file));
+  const doc = fixFutureDate(await readDocument(file));
+  const before = doc.data.transactions.length;
+  const data = collapseRepos(doc.data);
+  if (before && !data.transactions.length && !data.holdings.length) {
+    return { ...doc, data, warnings: [...doc.warnings, "Solo tenía cauciones sin importe de efectivo: no hay movimientos para guardar. Sus intereses salen del PDF de movimientos."] };
+  }
+  return { ...doc, data };
 }
 
 async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
@@ -55,6 +61,14 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     return { fileName: file.name, method: "ai", ...ai, data: { ...ai.data, platform: ai.data.platform ?? platform } };
   }
   if (fmt === "pdf") {
+    // PDF con texto: se lee por partes en paralelo (los resúmenes largos no entran
+    // en una sola respuesta). Escaneado o sin texto: la IA mira el documento entero.
+    const pages = await pdfPages(file.buffer);
+    if (pages.join("").trim().length > 300) {
+      const chunks = chunkPages(pages, 6500);
+      const parts = await Promise.all(chunks.map((text, i) => extractWithAi({ fileName: `${file.name} (parte ${i + 1} de ${chunks.length})`, text })));
+      return { fileName: file.name, method: "ai", ...combineParts(parts) };
+    }
     const ai = await extractWithAi({ fileName: file.name, pdfBase64: toBase64(file.buffer) });
     return { fileName: file.name, method: "ai", ...ai };
   }
@@ -84,6 +98,78 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     return { fileName: file.name, method: "ai", ...ai };
   }
   return { fileName: file.name, kind: "unknown", method: "tabular", data: emptyImport(), warnings: ["Tipo de archivo no soportado. Usá Excel, CSV, PDF o una imagen."] };
+}
+
+async function pdfPages(buffer: ArrayBuffer): Promise<string[]> {
+  try {
+    const { getDocumentProxy, extractText } = await import("unpdf");
+    const pdf = await getDocumentProxy(new Uint8Array(buffer.slice(0)));
+    const { text } = await extractText(pdf, { mergePages: false });
+    return text as string[];
+  } catch {
+    return [];
+  }
+}
+
+/** Agrupa páginas hasta un tamaño aproximado de texto por parte. */
+export function chunkPages(pages: string[], maxChars: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const p of pages) {
+    if (cur && cur.length + p.length > maxChars) { out.push(cur); cur = ""; }
+    cur += (cur ? "\n\n" : "") + p;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+type AiPart = Awaited<ReturnType<typeof extractWithAi>>;
+
+/** Une las partes leídas de un mismo documento. */
+export function combineParts(parts: AiPart[]): AiPart {
+  const data = emptyImport();
+  for (const p of parts) {
+    data.holdings.push(...p.data.holdings);
+    data.transactions.push(...p.data.transactions);
+    data.platform ??= p.data.platform ?? null;
+    data.accountName ??= p.data.accountName ?? null;
+    if (p.data.asOf && (!data.asOf || p.data.asOf > data.asOf)) data.asOf = p.data.asOf;
+    if (p.data.cash != null) data.cash = (data.cash ?? 0) + p.data.cash;
+  }
+  data.currency = parts.find((p) => p.data.currency)?.data.currency ?? "USD";
+  const kinds = parts.map((p) => p.kind);
+  const kind = data.holdings.some((h) => h.assetType !== "cash") ? (kinds.includes("gains") && !kinds.includes("holdings") ? "gains" : "holdings")
+    : data.transactions.length ? "transactions" : kinds.find((k) => k !== "unknown") ?? "unknown";
+  return { kind, data: collapseRepos(data), warnings: [...new Set(parts.flatMap((p) => p.warnings))] };
+}
+
+const REPO = /(caucion|colocacion|repurchase|apcolfut|apcolcon|\bpase\b)/;
+const plain = (s: string | null | undefined) => (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/**
+ * Cauciones y pases: cada día sale el capital y vuelve con intereses. Listarlos
+ * uno por uno llena la cuenta de ruido; lo que importa es la ganancia. Se
+ * reemplazan por un interés por mes y moneda (lo que volvió menos lo que salió).
+ */
+export function collapseRepos(data: CanonicalImport): CanonicalImport {
+  const keep: CanonicalImport["transactions"] = [];
+  const months = new Map<string, { date: string; amount: number; currency: string | null; n: number }>();
+  for (const t of data.transactions) {
+    if (!REPO.test(plain(`${t.description} ${t.symbol ?? ""}`)) || t.type === "tax" || t.type === "fee") { keep.push(t); continue; }
+    if (t.amount == null) continue;
+    const key = `${t.date.slice(0, 7)}|${t.currency ?? ""}`;
+    const m = months.get(key) ?? { date: t.date, amount: 0, currency: t.currency ?? null, n: 0 };
+    m.amount += t.amount;
+    m.n++;
+    if (t.date > m.date) m.date = t.date;
+    months.set(key, m);
+  }
+  for (const m of months.values()) {
+    if (Math.abs(m.amount) < 0.005) continue;
+    keep.push({ date: m.date, type: "interest", symbol: null, quantity: null, price: null, fees: null, amount: Math.round(m.amount * 100) / 100, currency: m.currency, description: `Cauciones del mes (neto de ${m.n} movimientos)` });
+  }
+  keep.sort((a, b) => a.date.localeCompare(b.date));
+  return { ...data, transactions: keep };
 }
 
 export function emptyImport(): CanonicalImport {

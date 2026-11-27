@@ -83,8 +83,23 @@ describe.skipIf(!existsSync(dir))("Inviu (archivos reales)", () => {
     const d = await load("inviu-ordenes-2026-11-27T19_30_07.976Z.xlsx");
     expect(d.method).toBe("tabular");
     expect(d.kind).toBe("transactions");
-    expect(d.data.transactions.length).toBe(5);
-    expect(d.data.transactions.every((t) => t.type === "other" && t.amount == null && !t.symbol)).toBe(true);
+    expect(d.data.transactions.length).toBe(0);
     expect(d.warnings.join(" ")).not.toContain("sin tipo");
+    expect(d.warnings.join(" ")).toContain("cauciones");
+  });
+});
+
+describe("cauciones", () => {
+  it("se resumen en un interés por mes", async () => {
+    const { collapseRepos } = await import("../src/lib/import/pipeline");
+    const out = collapseRepos({ currency: "ARS", holdings: [], transactions: [
+      { date: "2026-11-20", type: "other", amount: -1000, currency: "ARS", description: "Caución colocadora" },
+      { date: "2026-11-24", type: "other", amount: 1003.5, currency: "ARS", description: "REVERSE_REPURCHASE_AGREEMENT_EXPIRATION APCOLFUT" },
+      { date: "2026-11-24", type: "buy", symbol: "X", quantity: 1, amount: -10, currency: "ARS" },
+    ] } as CanonicalImport);
+    expect(out.transactions.length).toBe(2);
+    const i = out.transactions.find((t) => t.type === "interest")!;
+    expect(i.amount).toBeCloseTo(3.5);
+    expect(i.date).toBe("2026-11-24");
   });
 });

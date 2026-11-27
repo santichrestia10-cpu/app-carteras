@@ -74,10 +74,12 @@ Reglas:
   posición y de cada movimiento la moneda en que está expresado ESE monto (ARS, USD…). No conviertas nada.
 - asOf es la fecha de las tenencias o de emisión del reporte, nunca una fecha de liquidación futura.
 - Cauciones, pases y colocaciones de corto plazo (colocación y su vencimiento) van como type "other",
-  sin symbol ni quantity, con su importe.
+  sin symbol ni quantity, con su importe y la palabra "Caución" en la descripción.
 - En brokers argentinos, una "Renta" o "Dividendo" con importe negativo en otra moneda es una retención: type "tax".
 - Si el documento informa un tipo de cambio (ej. "TC USD MEP"), anotalo en warnings con su valor.
 - Anotá en warnings todo lo que no estés seguro de haber leído bien.
+- Si recibís una parte de un documento, extraé solo lo que está en esa parte.
+- Descripciones cortas (hasta 60 caracteres). Omití campos que no tengan dato.
 Respondé con el objeto JSON pedido.`;
 
 export interface AiInput {
@@ -111,6 +113,7 @@ export async function extractWithAi(input: AiInput): Promise<{ kind: DocumentKin
       output_config: { format: { type: "json_schema", schema } },
       messages: [{ role: "user", content }],
     });
+    if (res.stop_reason === "max_tokens") throw new Error("El documento es demasiado largo para leerlo de una vez: subilo por partes (por ejemplo, por año).");
     raw = parseJsonText(res.content);
   } catch (e) {
     // Si el esquema o el formato no se aceptan (error 400), se reintenta pidiendo JSON plano.
