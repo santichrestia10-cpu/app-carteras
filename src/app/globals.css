@@ -145,3 +145,7 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .stats span { font-size: 11px; color: var(--muted); }
 .stats b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stats em { font-style: normal; font-size: 12px; font-weight: 600; }
+
+/* Botón de compartir en la barra superior: destacado para que se vea. */
+.share-btn { background: var(--accent-soft) !important; color: var(--accent) !important; border-color: transparent !important; position: relative; display: inline-flex !important; }
+.badge-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--pos); border: 2px solid var(--accent-soft); }

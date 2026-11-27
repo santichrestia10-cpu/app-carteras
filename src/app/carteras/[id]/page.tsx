@@ -4,6 +4,9 @@ import TopBar from "@/components/TopBar";
 import SummaryChart from "@/components/SummaryChart";
 import Sheet from "@/components/Sheet";
 import { PrivacyToggle } from "@/components/Privacy";
+import ShareManager from "@/components/ShareManager";
+import { Share } from "@/components/icons";
+import { createClient } from "@/lib/supabase/server";
 import { colorFor } from "@/components/colors";
 import { loadPortfolio } from "@/lib/data";
 import { evolution } from "@/lib/evolution";
@@ -12,7 +15,11 @@ import { ASSET_TYPE_LABEL, type TxType } from "@/lib/model";
 
 export default async function Resumen({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const v = await loadPortfolio(id);
+  const supabase = await createClient();
+  const [v, { data: shares }] = await Promise.all([
+    loadPortfolio(id),
+    supabase.from("shares").select("id, token, label, created_at, last_viewed_at").eq("portfolio_id", id).is("revoked_at", null).order("created_at", { ascending: false }),
+  ]);
   if (!v) notFound();
   const cur = v.portfolio.base_currency;
   const val = v.valuation;
@@ -45,7 +52,14 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
   return (
     <main className="page with-nav">
       <TopBar title={v.portfolio.name} subtitle={[v.portfolio.platform, cur].filter(Boolean).join(" · ")} back="/" uploadHref={`${base}/cargar`}
-        right={<><PrivacyToggle /><Link href={`${base}/ajustes`} className="link-btn" style={{ padding: "0 6px" }}>Ajustes</Link></>} />
+        right={<>
+          <PrivacyToggle />
+          <Sheet title="Compartir la cartera" className="icon-btn share-btn" style={{ width: 44, padding: 0, justifyContent: "center", alignItems: "center" }}
+            card={<span aria-label="Compartir" title="Compartir" style={{ display: "inline-flex" }}><Share size={20} />{(shares?.length ?? 0) > 0 && <i className="badge-dot" aria-hidden="true" />}</span>}>
+            <ShareManager portfolioId={id} shares={shares ?? []} bare />
+          </Sheet>
+          <Link href={`${base}/ajustes`} className="link-btn" style={{ padding: "0 6px" }}>Ajustes</Link>
+        </>} />
 
       {empty ? (
         <div className="card empty">

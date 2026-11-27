@@ -6,7 +6,7 @@ import { date } from "@/lib/format";
 type Share = { id: string; token: string; label: string | null; created_at: string; last_viewed_at: string | null };
 
 /** Links de solo lectura para mostrar la cartera a otra persona (ej. el asesor) sin darle acceso a la cuenta. */
-export default function ShareManager({ portfolioId, shares }: { portfolioId: string; shares: Share[] }) {
+export default function ShareManager({ portfolioId, shares, bare = false }: { portfolioId: string; shares: Share[]; bare?: boolean }) {
   const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -24,9 +24,9 @@ export default function ShareManager({ portfolioId, shares }: { portfolioId: str
   };
 
   return (
-    <section className="card stack">
+    <section className={bare ? "stack" : "card stack"}>
       <div className="stack-sm" style={{ gap: 4 }}>
-        <h2 className="h2">Compartir (solo lectura)</h2>
+        {!bare && <h2 className="h2">Compartir (solo lectura)</h2>}
         <span className="xs muted" style={{ lineHeight: 1.5 }}>Generá un link para que otra persona, por ejemplo tu asesor, vea esta cartera sin crear una cuenta. Ve el resumen, las posiciones y los movimientos; no ve tus notas ni puede cambiar nada. Podés cortar el acceso cuando quieras.</span>
       </div>
       <form className="grid2" style={{ gridTemplateColumns: "1fr auto" }} onSubmit={(e) => {
@@ -40,6 +40,7 @@ export default function ShareManager({ portfolioId, shares }: { portfolioId: str
         <button className="btn primary" disabled={pending}>{pending ? "Creando…" : "Crear link"}</button>
       </form>
       {error && <div className="error">{error}</div>}
+      {shares.length > 0 && <span className="xs strong muted" style={{ marginTop: 4 }}>Links activos ({shares.length})</span>}
       {shares.map((s) => (
         <div key={s.id} className="stack-sm" style={{ gap: 4, padding: "10px 0", borderTop: "1px solid var(--line-soft)" }}>
           <div className="row small" style={{ alignItems: "center" }}>
