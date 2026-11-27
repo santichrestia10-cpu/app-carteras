@@ -62,9 +62,20 @@ export function reconstruct(
   // Último precio de operación conocido por símbolo, para cuando no hay cotización.
   const lastTrade = (sym: string, date: string) => {
     const t = transactions.filter((x) => x.symbol === sym && x.price && x.date <= date).sort((a, b) => b.date.localeCompare(a.date))[0];
-    if (t?.price) return t.price;
+    if (t?.price) return t.price / splitFactorAfter(sym, t.date);
     const h = anchor.holdings.find((x) => x.symbol === sym);
     return h?.price ?? (h?.marketValue && h.quantity ? h.marketValue / h.quantity : null);
+  };
+  // Factor de los splits ocurridos después de una fecha (para pasar a "acciones de hoy").
+  const splitFactorAfter = (sym: string, date: string) => {
+    let f = 1;
+    const splits = transactions.filter((x) => x.type === "split" && x.symbol === sym && x.date > date && x.quantity).sort((a, b) => a.date.localeCompare(b.date));
+    let shares = transactions.filter((x) => x.symbol === sym && x.date <= (splits[0]?.date ?? date) && QTY_SIGN[x.type] && x.type !== "split")
+      .reduce((s, x) => s + QTY_SIGN[x.type]! * (x.quantity ?? 0), 0);
+    for (const sp of splits) {
+      if (shares > 0) { const k = (shares + sp.quantity!) / shares; f *= k; shares *= k; }
+    }
+    return f;
   };
   const flows = transactions.filter((t) => t.type === "deposit" || t.type === "withdrawal");
   const out: HistoryPointOut[] = [];
@@ -75,8 +86,12 @@ export function reconstruct(
       const t = txs[i++];
       if (t.date > anchor.asOf) continue;
       cash -= t.amount ?? 0;
+      // Los precios históricos del proveedor vienen ajustados por splits, así que las
+      // cantidades se mantienen en "acciones de hoy": un split no se deshace, y lo
+      // comprado antes del split se cuenta multiplicado por su factor.
+      if (t.type === "split") continue;
       const sign = QTY_SIGN[t.type];
-      if (sign && t.symbol && t.quantity) qty.set(t.symbol, (qty.get(t.symbol) ?? 0) - sign * t.quantity);
+      if (sign && t.symbol && t.quantity) qty.set(t.symbol, (qty.get(t.symbol) ?? 0) - sign * t.quantity * splitFactorAfter(t.symbol, t.date));
     }
     let value = cash, approx = 0;
     for (const [sym, q] of qty) {
@@ -91,5 +106,20 @@ export function reconstruct(
   }
   // Antes del primer movimiento la cuenta no existía: se descartan esos puntos.
   const first = transactions.map((t) => t.date).sort()[0];
-  return out.reverse().filter((p) => !first || p.date >= first);
+  const pts = out.reverse().filter((p) => !first || p.date >= first);
+
+  // Ingresos que el broker no lista (ej. intereses del money market reinvertidos):
+  // al inicio, sin posiciones, el valor debería ser igual a lo aportado. La
+  // diferencia se reparte en el tiempo, como un interés que se va devengando.
+  const p0 = pts[0];
+  if (p0 && p0.contributions && p0.approx === 0) {
+    const firstBuy = transactions.filter((t) => t.type === "buy").map((t) => t.date).sort()[0];
+    const onlyCash = !firstBuy || p0.date < firstBuy;
+    const gap = p0.value - p0.contributions;
+    if (onlyCash && Math.abs(gap) < 0.05 * p0.value) {
+      const t0 = Date.parse(p0.date), t1 = Date.parse(anchor.asOf);
+      for (const p of pts) p.value -= gap * (1 - (Date.parse(p.date) - t0) / Math.max(1, t1 - t0));
+    }
+  }
+  return pts;
 }

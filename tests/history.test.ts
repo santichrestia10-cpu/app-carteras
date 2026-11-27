@@ -22,8 +22,12 @@ describe("evolución reconstruida", () => {
     const by = Object.fromEntries(pts.map((p) => [p.date, p.value]));
     expect(by["2026-02-27"]).toBeCloseTo(120 * 65 + 3830, 6);
     expect(by["2026-02-13"]).toBeCloseTo(120 * 63 + 3800, 6); // antes del dividendo
-    expect(by["2026-02-06"]).toBeCloseTo(60 * 125 + 3800, 6); // antes del split
-    expect(by["2026-01-09"]).toBeCloseTo(50 * 101 + 5000, 6); // antes de la 2ª compra
+    // Precios ajustados por el split 2:1 (como los da el proveedor): antes del split
+    // se cuentan "acciones de hoy" (60 → 120) a precio ajustado (125/2).
+    const adj = { AAA: prices.AAA.map((p) => (p.date < "2026-02-10" ? { ...p, close: p.close / 2 } : p)) };
+    const pa = Object.fromEntries(reconstruct(anchor, txs, ["2026-01-09", "2026-02-06"], adj, undefined).map((p) => [p.date, p.value]));
+    expect(pa["2026-02-06"]).toBeCloseTo(60 * 125 + 3800, 6); // antes del split, mismo valor real
+    expect(pa["2026-01-09"]).toBeCloseTo(50 * 101 + 5000, 6); // antes de la 2ª compra
     expect(pts.every((p) => p.contributions === 10000)).toBe(true);
   });
 
