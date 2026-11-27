@@ -116,6 +116,8 @@ export function cashAdjustment(issue: Extract<Issue, { kind: "cash_gap" }>, date
   };
 }
 
+const dmy = (d: string) => d.split("-").reverse().join("/");
+
 export function describeIssue(i: Issue, fmt: (n: number) => string = (n) => n.toLocaleString("es-AR")): string {
   switch (i.kind) {
     case "split": return `${i.symbol} pasó de ${fmt(i.from)} a ${fmt(i.to)} sin una compra registrada. ¿Fue un split ${i.factor}:1?`;
@@ -125,6 +127,6 @@ export function describeIssue(i: Issue, fmt: (n: number) => string = (n) => n.to
     case "closed_position": return `${i.symbol} (${fmt(i.quantity)}) ya no figura en el documento. ¿Se vendió o transfirió?`;
     case "cash_gap": return `El efectivo no cuadra por ${fmt(Math.round(i.diff * 100) / 100)} (esperado ${fmt(Math.round(i.expected))}, documento ${fmt(Math.round(i.found))}). Suele ser interés del money market o un movimiento que falta.`;
     case "missing_date": return "No se encontró la fecha del documento.";
-    case "older_than_last": return `El documento es del ${i.asOf}, anterior al último corte (${i.last}). Se guarda como historial.`;
+    case "older_than_last": return `El documento es del ${dmy(i.asOf)}, anterior al último corte (${dmy(i.last)}). Se guarda como historial.`;
   }
 }
