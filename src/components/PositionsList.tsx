@@ -63,14 +63,38 @@ export default function PositionsList({ portfolioId, currency, positions, notes,
         {rows.map((p) => (
           <article key={p.symbol} id={`pos-${p.symbol}`} className={`card stack-sm${open === p.symbol ? " selected" : ""}`} style={{ padding: "14px 16px" }}>
             <button type="button" onClick={() => setOpen(open === p.symbol ? null : p.symbol)} aria-expanded={open === p.symbol}
-              style={{ all: "unset", cursor: "pointer", display: "flex", flexDirection: "column", gap: 6 }}>
-              <div className="row"><span className="strong" style={{ fontSize: 17 }}>{p.symbol}</span><span className="strong num">{money(p.value, currency)}</span></div>
-              <div className="row small">
-                <span className="muted ellipsis">{p.name ?? ASSET_TYPE_LABEL[p.assetType]} · {qty(p.quantity)} × {price(p.price, currency)}</span>
-                <span className={`num strong ${tone(p.pnl)}`} style={{ flex: "none" }}>{p.pnl != null ? `${moneySigned(p.pnl, currency)} (${pct(p.pnlPct)})` : "sin costo"}</span>
+              style={{ all: "unset", cursor: "pointer", display: "flex", flexDirection: "column", gap: 10 }}>
+              {/* Encabezado: ticker, tipo y valor */}
+              <div className="row" style={{ alignItems: "flex-start" }}>
+                <div className="stack-sm" style={{ gap: 3, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="strong" style={{ fontSize: 18, fontFamily: "var(--display)" }}>{p.symbol}</span>
+                    <span className="tag"><i className="dot" style={{ background: colorFor(p.assetType) }} />{ASSET_TYPE_LABEL[p.assetType]}</span>
+                  </div>
+                  <span className="xs muted ellipsis">{p.name ?? ""}</span>
+                </div>
+                <div className="stack-sm" style={{ gap: 4, alignItems: "flex-end", flex: "none" }}>
+                  <span className="strong num" style={{ fontSize: 18, fontFamily: "var(--display)" }}>{money(p.value, currency)}</span>
+                  {p.changePct != null
+                    ? <span className={`pill ${p.changePct > 0 ? "up" : p.changePct < 0 ? "down" : ""}`}>Hoy {pct(p.changePct)}</span>
+                    : <span className="xs muted">{p.priceSource === "document" ? "Precio del documento" : ""}</span>}
+                </div>
               </div>
-              <div className="track"><div style={{ width: `${((p.weight ?? 0) / maxW) * 100}%`, background: colorFor(p.assetType) }} /></div>
-              <span className="xs muted">{pct(p.weight, false)} de la cartera · {ASSET_TYPE_LABEL[p.assetType]}{p.priceSource === "document" ? " · precio del documento" : ""}{p.changePct != null ? ` · hoy ${pct(p.changePct)}` : ""}</span>
+              {/* Datos clave en tres columnas */}
+              <div className="stats">
+                <div><span>Cantidad</span><b className="num">{qty(p.quantity)}</b></div>
+                <div><span>Precio</span><b className="num">{price(p.price, currency)}</b></div>
+                <div><span>Resultado</span>
+                  {p.pnl != null
+                    ? <><b className={`num ${tone(p.pnl)}`}>{moneySigned(p.pnl, currency)}</b><em className={tone(p.pnl)}>{pct(p.pnlPct)}</em></>
+                    : <b className="muted">Sin costo</b>}
+                </div>
+              </div>
+              {/* Peso en la cartera */}
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div className="track" style={{ flex: 1 }}><div style={{ width: `${((p.weight ?? 0) / maxW) * 100}%`, background: colorFor(p.assetType) }} /></div>
+                <span className="xs muted num" style={{ flex: "none" }}>{pct(p.weight, false)} de la cartera</span>
+              </div>
             </button>
             {open === p.symbol && <Detail p={p} currency={currency} portfolioId={portfolioId} note={notes[p.symbol] ?? ""} trades={tradeCounts[p.symbol] ?? 0} />}
           </article>
@@ -89,7 +113,7 @@ function Detail({ p, currency, portfolioId, note, trades }: { p: ValuedPosition;
       <div className="grid3" style={{ paddingTop: 10, borderTop: "1px solid var(--line-soft)", fontSize: 12 }}>
         <div className="stack-sm" style={{ gap: 2 }}><span className="muted">Precio prom.</span><span className="strong num">{p.costBasis != null && p.quantity ? price(p.costBasis / p.quantity, currency) : "—"}</span></div>
         <div className="stack-sm" style={{ gap: 2 }}><span className="muted">Costo</span><span className="strong num">{money(p.costBasis, currency)}</span></div>
-        <div className="stack-sm" style={{ gap: 2 }}><span className="muted">Peso</span><span className="strong num">{pct(p.weight, false)}</span></div>
+        <div className="stack-sm" style={{ gap: 2 }}><span className="muted">Hoy</span><span className={`strong num ${tone(p.dayChange)}`}>{p.dayChange != null ? moneySigned(p.dayChange, currency) : "—"}</span></div>
       </div>
       <div style={{ background: "var(--bg)", borderRadius: 10, padding: "10px 12px" }} className="stack-sm">
         <div className="row" style={{ alignItems: "center" }}>
