@@ -2,7 +2,7 @@
 import { useActionState } from "react";
 import type { FormState } from "@/app/actions";
 
-const PLATFORMS = ["Pershing", "Interactive Brokers", "Charles Schwab", "InvertirOnline", "Balanz", "Bull Market", "Cocos Capital", "PPI", "Banco"];
+const PLATFORMS = ["Pershing", "Interactive Brokers", "Charles Schwab", "InvertirOnline", "Balanz", "Bull Market", "Cocos Capital", "PPI", "Inviu", "Banco"];
 
 export default function PortfolioForm({ action, submitLabel, defaults }: {
   action: (s: FormState, f: FormData) => Promise<FormState>;

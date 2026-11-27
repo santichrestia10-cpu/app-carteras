@@ -417,6 +417,7 @@ export function guessPlatform(sheets: Sheet[]): string | null {
     ["Bull Market", ["bull market"]],
     ["Cocos Capital", ["cocos"]],
     ["PPI", ["portfolio personal", "ppi"]],
+    ["Inviu", ["inviu"]],
   ];
   for (const [name, words] of known) if (words.some((w) => new RegExp(`(^| )${w}( |$)`).test(text))) return name;
   return null;
