@@ -37,12 +37,12 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 
 export async function parseDocument(file: UploadedFile): Promise<ParsedDocument> {
   const doc = fixFutureDate(await readDocument(file));
-  const before = doc.data.transactions.length;
-  const data = collapseRepos(doc.data);
-  if (before && !data.transactions.length && !data.holdings.length) {
-    return { ...doc, data, warnings: [...doc.warnings, "Solo tenía cauciones sin importe de efectivo: no hay movimientos para guardar. Sus intereses salen del PDF de movimientos."] };
-  }
-  return { ...doc, data };
+  const { data, dropped } = dropRepos(doc.data);
+  if (!dropped) return doc;
+  const note = !data.transactions.length && !data.holdings.length
+    ? "Solo tenía cauciones: no hay movimientos para guardar (su resultado ya está en el saldo de pesos de las tenencias)."
+    : `Se omitieron ${dropped} movimientos de cauciones: su resultado ya está en el saldo de pesos de las tenencias.`;
+  return { ...doc, data, warnings: [note, ...doc.warnings] };
 }
 
 async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
@@ -65,7 +65,7 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     // en una sola respuesta). Escaneado o sin texto: la IA mira el documento entero.
     const pages = await pdfPages(file.buffer);
     if (pages.join("").trim().length > 300) {
-      const chunks = chunkPages(pages, 6500);
+      const chunks = chunkText(pages.join("\n"), 6500);
       const parts = await Promise.all(chunks.map((text, i) => extractWithAi({ fileName: `${file.name} (parte ${i + 1} de ${chunks.length})`, text })));
       return { fileName: file.name, method: "ai", ...combineParts(parts) };
     }
@@ -111,15 +111,23 @@ async function pdfPages(buffer: ArrayBuffer): Promise<string[]> {
   }
 }
 
-/** Agrupa páginas hasta un tamaño aproximado de texto por parte. */
-export function chunkPages(pages: string[], maxChars: number): string[] {
+/**
+ * Parte el texto en trozos de un tamaño aproximado, cortando solo antes de una
+ * línea que empieza un movimiento (tiene una fecha). Así ninguna fila queda
+ * partida entre dos trozos (ej. el importe en la página siguiente).
+ */
+export function chunkText(text: string, maxChars: number): string[] {
+  const lines = text.split(/\r?\n/);
   const out: string[] = [];
-  let cur = "";
-  for (const p of pages) {
-    if (cur && cur.length + p.length > maxChars) { out.push(cur); cur = ""; }
-    cur += (cur ? "\n\n" : "") + p;
+  let cur: string[] = [];
+  let len = 0;
+  const startsRow = (l: string) => /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b/.test(l);
+  for (const l of lines) {
+    if (len > maxChars && startsRow(l)) { out.push(cur.join("\n")); cur = []; len = 0; }
+    cur.push(l);
+    len += l.length + 1;
   }
-  if (cur) out.push(cur);
+  if (cur.length) out.push(cur.join("\n"));
   return out;
 }
 
@@ -140,7 +148,7 @@ export function combineParts(parts: AiPart[]): AiPart {
   const kinds = parts.map((p) => p.kind);
   const kind = data.holdings.some((h) => h.assetType !== "cash") ? (kinds.includes("gains") && !kinds.includes("holdings") ? "gains" : "holdings")
     : data.transactions.length ? "transactions" : kinds.find((k) => k !== "unknown") ?? "unknown";
-  return { kind, data: collapseRepos(data), warnings: [...new Set(parts.flatMap((p) => p.warnings))] };
+  return { kind, data, warnings: [...new Set(parts.flatMap((p) => p.warnings))] };
 }
 
 const REPO = /(caucion|colocacion|repurchase|apcolfut|apcolcon|\bpase\b)/;
@@ -148,28 +156,12 @@ const plain = (s: string | null | undefined) => (s ?? "").toLowerCase().normaliz
 
 /**
  * Cauciones y pases: cada día sale el capital y vuelve con intereses. Listarlos
- * uno por uno llena la cuenta de ruido; lo que importa es la ganancia. Se
- * reemplazan por un interés por mes y moneda (lo que volvió menos lo que salió).
+ * uno por uno llena la cuenta de ruido y, si falta una punta, distorsiona el
+ * efectivo. Su resultado ya está en el saldo del corte, así que no se guardan.
  */
-export function collapseRepos(data: CanonicalImport): CanonicalImport {
-  const keep: CanonicalImport["transactions"] = [];
-  const months = new Map<string, { date: string; amount: number; currency: string | null; n: number }>();
-  for (const t of data.transactions) {
-    if (!REPO.test(plain(`${t.description} ${t.symbol ?? ""}`)) || t.type === "tax" || t.type === "fee") { keep.push(t); continue; }
-    if (t.amount == null) continue;
-    const key = `${t.date.slice(0, 7)}|${t.currency ?? ""}`;
-    const m = months.get(key) ?? { date: t.date, amount: 0, currency: t.currency ?? null, n: 0 };
-    m.amount += t.amount;
-    m.n++;
-    if (t.date > m.date) m.date = t.date;
-    months.set(key, m);
-  }
-  for (const m of months.values()) {
-    if (Math.abs(m.amount) < 0.005) continue;
-    keep.push({ date: m.date, type: "interest", symbol: null, quantity: null, price: null, fees: null, amount: Math.round(m.amount * 100) / 100, currency: m.currency, description: `Cauciones del mes (neto de ${m.n} movimientos)` });
-  }
-  keep.sort((a, b) => a.date.localeCompare(b.date));
-  return { ...data, transactions: keep };
+export function dropRepos(data: CanonicalImport): { data: CanonicalImport; dropped: number } {
+  const keep = data.transactions.filter((t) => t.type === "tax" || t.type === "fee" || !REPO.test(plain(`${t.description} ${t.symbol ?? ""}`)));
+  return { data: { ...data, transactions: keep }, dropped: data.transactions.length - keep.length };
 }
 
 export function emptyImport(): CanonicalImport {

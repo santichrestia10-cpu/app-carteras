@@ -78,7 +78,10 @@ Reglas:
 - En brokers argentinos, una "Renta" o "Dividendo" con importe negativo en otra moneda es una retención: type "tax".
 - Si el documento informa un tipo de cambio (ej. "TC USD MEP"), anotalo en warnings con su valor.
 - Anotá en warnings todo lo que no estés seguro de haber leído bien.
-- Si recibís una parte de un documento, extraé solo lo que está en esa parte.
+- Si recibís una parte de un documento, extraé solo lo que está en esa parte y no lo menciones en warnings.
+- Transferencias de dinero entre cuentas (traspaso de saldo, transferencia recibida/enviada de efectivo)
+  son "deposit" o "withdrawal". "transfer_in"/"transfer_out" es solo para títulos (acciones, bonos).
+- La fecha de cada movimiento es la de concertación (la primera), también en cauciones.
 - Descripciones cortas (hasta 60 caracteres). Omití campos que no tengan dato.
 Respondé con el objeto JSON pedido.`;
 

@@ -89,17 +89,23 @@ describe.skipIf(!existsSync(dir))("Inviu (archivos reales)", () => {
   });
 });
 
-describe("cauciones", () => {
-  it("se resumen en un interés por mes", async () => {
-    const { collapseRepos } = await import("../src/lib/import/pipeline");
-    const out = collapseRepos({ currency: "ARS", holdings: [], transactions: [
+describe("cauciones y PDF por partes", () => {
+  it("omite las cauciones", async () => {
+    const { dropRepos } = await import("../src/lib/import/pipeline");
+    const out = dropRepos({ currency: "ARS", holdings: [], transactions: [
       { date: "2026-11-20", type: "other", amount: -1000, currency: "ARS", description: "Caución colocadora" },
       { date: "2026-11-24", type: "other", amount: 1003.5, currency: "ARS", description: "REVERSE_REPURCHASE_AGREEMENT_EXPIRATION APCOLFUT" },
       { date: "2026-11-24", type: "buy", symbol: "X", quantity: 1, amount: -10, currency: "ARS" },
     ] } as CanonicalImport);
-    expect(out.transactions.length).toBe(2);
-    const i = out.transactions.find((t) => t.type === "interest")!;
-    expect(i.amount).toBeCloseTo(3.5);
-    expect(i.date).toBe("2026-11-24");
+    expect(out.dropped).toBe(2);
+    expect(out.data.transactions.length).toBe(1);
+  });
+  it("no corta una fila entre partes", async () => {
+    const { chunkText } = await import("../src/lib/import/pipeline");
+    const text = ["Compra 01/01/2026 AAA", "-100,00", "Compra 02/01/2026 BBB", "-200,00", "Venta 03/01/2026 CCC", "300,00"].join("\n");
+    const parts = chunkText(text, 20);
+    expect(parts.length).toBe(3);
+    expect(parts[0]).toContain("-100,00");
+    expect(parts[1].startsWith("Compra 02/01/2026")).toBe(true);
   });
 });
