@@ -15,9 +15,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const today = new Date().toISOString().slice(0, 10);
   const points = [
     ...v.snapshots.filter((s) => s.total_value != null).map((s) => ({
-      date: s.as_of, value: s.total_value!, contributions: s.net_contributions ?? (netContributions(v.transactions, s.as_of) || null), benchmark: s.benchmark_value,
+      date: s.as_of, value: s.total_value!, contributions: s.net_contributions ?? (netContributions(v.transactions, s.as_of) || null), benchmark: s.benchmark_value, live: false,
     })),
-    { date: today, value: v.valuation.total, contributions: v.contributions || null, benchmark: v.benchmark.value },
+    { date: today, value: v.valuation.total, contributions: v.contributions || null, benchmark: v.benchmark.value, live: true },
   ];
   const rows = [...points].reverse();
   return (
@@ -37,8 +37,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               const net = r.contributions ? r.value - r.contributions : null;
               const vsB = r.benchmark != null ? r.value - r.benchmark : null;
               return (
-                <tr key={r.date}>
-                  <td>{r.date === today ? "Hoy" : date(r.date)}</td>
+                <tr key={r.date + (r.live ? "-ahora" : "")}>
+                  <td>{r.live ? "Ahora" : date(r.date)}</td>
                   <td>{money(r.value, cur)}</td>
                   <td className={tone(net)}>{moneySigned(net, cur)}</td>
                   <td className={tone(vsB)}>{moneySigned(vsB, cur)}</td>

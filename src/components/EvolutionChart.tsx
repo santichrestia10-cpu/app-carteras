@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import { date, money, moneySigned } from "@/lib/format";
 
-type Point = { date: string; value: number; contributions: number | null; benchmark: number | null };
+type Point = { date: string; value: number; contributions: number | null; benchmark: number | null; live?: boolean };
 const RANGES = [{ k: "all", l: "Todo", m: 0 }, { k: "6m", l: "6M", m: 6 }, { k: "3m", l: "3M", m: 3 }, { k: "1m", l: "1M", m: 1 }] as const;
 
 export default function EvolutionChart({ points, currency, benchmark }: { points: Point[]; currency: string; benchmark: string }) {
@@ -19,7 +19,9 @@ export default function EvolutionChart({ points, currency, benchmark }: { points
     return f.length >= 2 ? f : points;
   }, [points, range]);
 
-  if (points.length < 2) return <div className="empty">Hace falta al menos un corte cargado para ver la evolución.</div>;
+  if (new Set(points.map((p) => p.date)).size < 2) {
+    return <div className="empty">El gráfico aparece cuando haya cortes de al menos dos fechas distintas. Se arma solo con cada carga semanal, o podés subir el historial de tu planilla.</div>;
+  }
 
   const W = 340, H = 220, m = { t: 10, r: 10, b: 24, l: 48 };
   const t = (d: string) => Date.parse(d);
