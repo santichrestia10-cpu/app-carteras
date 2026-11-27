@@ -4,50 +4,17 @@ import EvolutionChart from "@/components/EvolutionChart";
 import AutoRefresh from "@/components/AutoRefresh";
 import { loadPortfolio } from "@/lib/data";
 import { date, money, moneySigned, tone } from "@/lib/format";
-import { reconstruct, weeklyDates } from "@/lib/history";
-import { netContributions } from "@/lib/portfolio";
-import { getSeries } from "@/lib/prices";
+import { evolution } from "@/lib/evolution";
 
 export const metadata = { title: "Evolución" };
 export const maxDuration = 60;
-
-type Point = { date: string; value: number; contributions: number | null; benchmark: number | null; live?: boolean; source?: "corte" | "calculado" };
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const v = await loadPortfolio(id);
   if (!v) notFound();
   const cur = v.portfolio.base_currency;
-  const today = new Date().toISOString().slice(0, 10);
-  const anchor = v.lastSnapshot;
-  const firstTx = v.transactions[0]?.date ?? null;
-
-  // Cortes guardados (documentos e historial migrado).
-  const saved: Point[] = v.snapshots.filter((s) => s.total_value != null).map((s) => ({
-    date: s.as_of, value: s.total_value!, contributions: s.net_contributions ?? (netContributions(v.transactions, s.as_of) || null), benchmark: s.benchmark_value, source: "corte",
-  }));
-
-  // Evolución semanal reconstruida desde los movimientos, anclada en el último corte.
-  let rebuilt: Point[] = [];
-  let missing: string[] = [];
-  if (anchor && firstTx && firstTx < anchor.as_of) {
-    const symbols = [...new Set([
-      ...v.transactions.map((t) => t.symbol).filter((x): x is string => Boolean(x)),
-      ...v.anchorHoldings.filter((h) => h.assetType !== "cash").map((h) => h.symbol),
-    ])];
-    const res = await getSeries([v.benchmark.symbol, ...symbols], firstTx, anchor.as_of);
-    missing = res.missing;
-    const dates = weeklyDates(firstTx, anchor.as_of, v.snapshots.map((s) => s.as_of));
-    rebuilt = reconstruct({ asOf: anchor.as_of, holdings: v.anchorHoldings }, v.transactions, dates, res.series, res.series[v.benchmark.symbol])
-      .map((p) => ({ date: p.date, value: p.value, contributions: p.contributions, benchmark: p.benchmark, source: "calculado" }));
-  }
-
-  // Donde hay un corte real, manda el corte; el resto, lo calculado.
-  const byDate = new Map<string, Point>();
-  rebuilt.forEach((p) => byDate.set(p.date, p));
-  saved.forEach((p) => byDate.set(p.date, { ...p, benchmark: p.benchmark ?? byDate.get(p.date)?.benchmark ?? null }));
-  const points: Point[] = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-  points.push({ date: today, value: v.valuation.total, contributions: v.contributions || null, benchmark: v.benchmark.value, live: true });
+  const { points, missing } = await evolution(v);
   const rows = [...points].reverse();
 
   return (

@@ -4,6 +4,7 @@ import TopBar from "@/components/TopBar";
 import Sparkline from "@/components/Sparkline";
 import { colorFor } from "@/components/colors";
 import { loadPortfolio } from "@/lib/data";
+import { evolution } from "@/lib/evolution";
 import { date, money, moneySigned, pct, tone } from "@/lib/format";
 import { ASSET_TYPE_LABEL } from "@/lib/model";
 
@@ -13,7 +14,7 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
   if (!v) notFound();
   const cur = v.portfolio.base_currency;
   const val = v.valuation;
-  const history = v.snapshots.filter((s) => s.total_value != null).map((s) => s.total_value!) ;
+  const { points } = await evolution(v, 3);
   const empty = !v.lastSnapshot && !v.transactions.length;
 
   return (
@@ -37,7 +38,7 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
               </span>
             )}
             <span className="xs muted">{v.hasLivePrices ? "Precios en vivo (pueden tener demora)" : "Precios del último documento"}</span>
-            <Sparkline values={[...history, val.total]} label="Valor de la cuenta en cada corte y hoy" />
+            <Sparkline values={points.map((p) => p.value)} label="Valor de la cuenta semana a semana hasta hoy" />
           </section>
 
           <div className="grid2">
