@@ -14,13 +14,16 @@ function isOn(): boolean {
   try { return localStorage.getItem(KEY) === "1"; } catch { return false; }
 }
 
+// Texto original de cada nodo tapado, para volver a mostrarlo al instante.
+const originals = new Map<Text, { original: string; masked: string }>();
+
 function maskNode(n: Node) {
   if (n.nodeType === Node.TEXT_NODE) {
     const t = n.nodeValue ?? "";
     if (/\d/.test(t) && MONEY.test(t)) {
       MONEY.lastIndex = 0;
       const masked = t.replace(MONEY, "$1•••");
-      if (masked !== t) n.nodeValue = masked;
+      if (masked !== t) { originals.set(n as Text, { original: t, masked }); n.nodeValue = masked; }
     }
     MONEY.lastIndex = 0;
     return;
@@ -34,7 +37,12 @@ export function PrivacyMask() {
     let observer: MutationObserver | null = null;
     const apply = () => {
       observer?.disconnect();
-      if (!isOn()) return;
+      if (!isOn()) {
+        // Se restaura cada texto tapado (salvo que la pantalla ya lo haya cambiado).
+        originals.forEach((o, node) => { if (node.isConnected && node.nodeValue === o.masked) node.nodeValue = o.original; });
+        originals.clear();
+        return;
+      }
       maskNode(document.body);
       observer = new MutationObserver((muts) => muts.forEach((m) => {
         if (m.type === "characterData") maskNode(m.target);
@@ -59,8 +67,7 @@ export function PrivacyToggle() {
   const toggle = () => {
     const next = !on;
     try { localStorage.setItem(KEY, next ? "1" : "0"); } catch { /* sin almacenamiento */ }
-    // Al mostrar de nuevo, se recarga para volver a dibujar los montos reales.
-    if (next) window.dispatchEvent(new Event(EVENT)); else window.location.reload();
+    window.dispatchEvent(new Event(EVENT));
   };
   return (
     <button type="button" className="icon-btn ghost" style={{ marginLeft: 0 }} onClick={toggle}
