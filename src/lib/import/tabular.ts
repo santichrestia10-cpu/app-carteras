@@ -355,9 +355,15 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
     decimal: detectDecimal(allCells, m.english),
   };
   const pre = preambleInfo(sheet.rows, m.headerRow, ctx.order);
+  // Sin moneda declarada: se deduce del signo de los montos. "$" solo, con decimales
+  // con coma, es el formato de los brokers y bancos argentinos: pesos.
+  const signs = c0(m).currency == null && !pre.currency ? currencySigns(allCells) : null;
+  const guessed = signs && signs.usd > 0 && signs.peso === 0 ? "USD" : signs && signs.peso >= 2 && signs.usd === 0 && ctx.decimal === "," ? "ARS" : null;
+  const docCurrency = pre.currency ?? guessed ?? "USD";
   const fromName = findDateInText(fileName.replace(/_/g, "/"), ctx.order) ?? findDateInText(fileName, ctx.order);
   const c = m.cols;
   const warnings: string[] = [];
+  if (guessed === "ARS") warnings.push("Los montos figuran con el signo $ y formato argentino: se tomaron como pesos (ARS). Si están en dólares, avisanos.");
 
   // Movimientos: fecha por fila + importe o tipo, y sin valuación de mercado.
   const isTx = c.date != null && (c.amount != null || c.txType != null) && c.marketValue == null && c.lotDate == null;
@@ -370,7 +376,7 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
     return {
       kind: "transactions",
       data: {
-        platform: null, accountName: pre.account, currency: pre.currency ?? "USD",
+        platform: null, accountName: pre.account, currency: docCurrency,
         asOf: dates[dates.length - 1] ?? null, holdings: [], transactions, cash: null,
       },
       warnings,
@@ -389,7 +395,7 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
   return {
     kind: isGains ? "gains" : "holdings",
     data: {
-      platform: null, accountName: pre.account, currency: pre.currency ?? "USD",
+      platform: null, accountName: pre.account, currency: docCurrency,
       asOf, holdings, transactions: [], cash: cash || null, fx: pre.fx,
     },
     warnings,
@@ -433,6 +439,20 @@ export function parseSheets(sheets: Sheet[], fileName: string): TabularResult | 
     },
     warnings: [...new Set(results.flatMap((r) => r.warnings))],
   };
+}
+
+const c0 = (m: { cols: Partial<Record<Field, number>> }) => m.cols;
+
+/** Cuenta montos escritos con signo de dólar explícito (US$, U$S, USD) y con "$" solo. */
+function currencySigns(cells: Cell[]): { usd: number; peso: number } {
+  let usd = 0, peso = 0;
+  for (const cell of cells) {
+    if (typeof cell !== "string") continue;
+    const t = cell.trim();
+    if (/^[-(]?\s*(US\$|U\$S|U\$D|USD)\s*[-(]?\d/i.test(t) || /\d\s*(USD|US\$|U\$S)$/i.test(t)) usd++;
+    else if (/^[-(]?\s*(AR\$|ARS|\$)\s*[-(]?\d/i.test(t)) peso++;
+  }
+  return { usd, peso };
 }
 
 /** Qué tan confiable es una lectura (0 a 1): si la fija sale baja, se pide una segunda lectura a la IA. */

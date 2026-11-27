@@ -37,7 +37,7 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 /** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
-export const PARSER_VERSION = "2026-11-27c";
+export const PARSER_VERSION = "2026-11-27d";
 
 function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
   return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };

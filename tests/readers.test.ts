@@ -53,6 +53,18 @@ describe("planillas en HTML (los .xls de muchos brokers)", () => {
     expect(by.AL30.quantity).toBe(2000);
     expect(by.AL30.marketValue).toBeCloseTo(1643000);
     expect(by.AL30.assetType).toBe("bond");
+    // "$" solo con formato argentino: pesos, y se avisa.
+    expect(d.data.currency).toBe("ARS");
+    expect(d.warnings.join(" ")).toContain("pesos (ARS)");
+  });
+  it("montos con US$ explícito quedan en dólares y sin signo no se adivina", async () => {
+    const usd = await parseDocument({ name: "t.csv", buffer: enc("Ticker;Cantidad;Precio;Valor de mercado\nAAPL;10;US$ 230,00;US$ 2.300,00\nMSFT;5;US$ 450,00;US$ 2.250,00\n") });
+    expect(usd.data.currency).toBe("USD");
+    expect(usd.warnings.join(" ")).not.toContain("pesos");
+    const plain = await parseDocument({ name: "t.csv", buffer: enc("Ticker;Cantidad;Precio;Valor de mercado\nAAPL;10;230,00;2.300,00\nMSFT;5;450,00;2.250,00\n") });
+    expect(plain.data.currency).toBe("USD");
+    const us = await parseDocument({ name: "t.csv", buffer: enc("Symbol,Quantity,Price,Market Value\nAAPL,10,$230.00,\"$2,300.00\"\nMSFT,5,$450.00,\"$2,250.00\"\n") });
+    expect(us.data.currency).toBe("USD");
   });
 });
 
