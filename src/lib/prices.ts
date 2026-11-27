@@ -166,3 +166,62 @@ export async function getSeries(symbols: string[], from: string, to: string, bud
   }
   return { series, missing };
 }
+
+// ---------- Mercado argentino (BYMA) ----------
+// Precios de data912.com (públicos, gratuitos, con unos minutos de demora) y
+// dólar MEP de dolarapi.com. Se cachean 5 minutos en Next.
+
+const AR_LISTS = ["arg_cedears", "arg_stocks", "arg_bonds", "arg_notes", "arg_corp"];
+
+async function arPrices(): Promise<Map<string, { price: number; changePct: number | null }>> {
+  const out = new Map<string, { price: number; changePct: number | null }>();
+  const lists = await Promise.all(AR_LISTS.map(async (l) => {
+    try {
+      const res = await fetch(`https://data912.com/live/${l}`, { next: { revalidate: 300 } });
+      return res.ok ? ((await res.json()) as { symbol?: string; c?: number; pct_change?: number }[]) : [];
+    } catch {
+      return [];
+    }
+  }));
+  for (const list of lists) for (const r of list) {
+    if (r.symbol && r.c && r.c > 0 && !out.has(r.symbol)) out.set(r.symbol, { price: r.c, changePct: r.pct_change != null ? r.pct_change / 100 : null });
+  }
+  return out;
+}
+
+/** Dólar MEP actual (pesos por dólar). */
+export async function currentMep(): Promise<number | null> {
+  try {
+    const res = await fetch("https://dolarapi.com/v1/dolares/bolsa", { next: { revalidate: 300 } });
+    if (!res.ok) return null;
+    const d = (await res.json()) as { compra?: number; venta?: number };
+    return Number(d.venta || d.compra) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cotizaciones en vivo de lo que cotiza en pesos en BYMA (CEDEARs, acciones,
+ * bonos, letras, ON), pasadas a dólares al MEP. Los bonos cotizan cada 100 de
+ * valor nominal: la escala se elige comparando con el precio del documento, y
+ * si no se parece (otro instrumento con el mismo ticker) no se usa.
+ */
+export async function getArQuotes(positions: { symbol: string; lastKnownPrice: number | null }[]): Promise<Record<string, Quote>> {
+  if (!positions.length) return {};
+  const [prices, mep] = await Promise.all([arPrices(), currentMep()]);
+  if (!mep) return {};
+  const out: Record<string, Quote> = {};
+  for (const p of positions) {
+    const q = prices.get(p.symbol);
+    if (!q) continue;
+    let usd = q.price / mep;
+    if (p.lastKnownPrice) {
+      const best = [1, 0.01].map((f) => usd * f).sort((a, b) => Math.abs(Math.log(a / p.lastKnownPrice!)) - Math.abs(Math.log(b / p.lastKnownPrice!)))[0];
+      if (best / p.lastKnownPrice < 0.5 || best / p.lastKnownPrice > 2) continue;
+      usd = best;
+    }
+    out[p.symbol] = { price: usd, changePct: q.changePct, asOf: new Date().toISOString() };
+  }
+  return out;
+}

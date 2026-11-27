@@ -5,9 +5,9 @@ import "server-only";
  */
 import type { AssetType, Holding, Transaction, TxType } from "./model";
 import { benchmarkValue, buildState, netContributions, value, type Valuation } from "./portfolio";
-import { getCloses, getQuotes } from "./prices";
+import { getArQuotes, getCloses, getQuotes } from "./prices";
 import { createClient } from "./supabase/server";
-import { isLocalListing } from "./fx";
+import { isLocalListing, normCurrency } from "./fx";
 
 export interface PortfolioRow {
   id: string;
@@ -98,11 +98,16 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean } = 
   const symbols = state.positions
     .filter((p) => p.assetType !== "cash" && !isLocalListing(p.currency, portfolio.base_currency) && /^[A-Z0-9.\-]{1,12}$/.test(p.symbol))
     .map((p) => p.symbol);
-  const [quotes, closes] = await Promise.all([
+  // Lo que cotiza en pesos: precio en vivo de BYMA pasado a dólares (solo carteras en USD).
+  const arPositions = portfolio.base_currency === "USD"
+    ? state.positions.filter((p) => p.assetType !== "cash" && normCurrency(p.currency) === "ARS")
+    : [];
+  const [quotes, closes, arQuotes] = await Promise.all([
     getQuotes(wantBench ? [...symbols, portfolio.benchmark] : symbols),
     wantBench ? getCloses(portfolio.benchmark, flows.map((t) => t.date)) : Promise.resolve({} as Record<string, number>),
+    getArQuotes(arPositions),
   ]);
-  const valuation = value(state, quotes);
+  const valuation = value(state, { ...quotes, ...arQuotes });
   const net = contributions ? valuation.total - contributions : null;
   const bench = wantBench ? benchmarkValue(flows, (d) => closes[d] ?? null, quotes[portfolio.benchmark]?.price ?? null) : null;
 
