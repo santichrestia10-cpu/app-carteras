@@ -47,7 +47,8 @@ export default function PositionChart({ portfolioId, symbol, currency }: { portf
   const Y = (v: number) => H - m.b - ((v - lo) / (hi - lo)) * (H - m.t - m.b);
   const path = pts.map((p) => `${X(p.date)},${Y(key(p))}`).join(" ");
   const area = `${X(pts[0].date)},${H - m.b} ${path} ${X(pts.at(-1)!.date)},${H - m.b}`;
-  const up = key(pts.at(-1)!) >= key(pts[0]);
+  // Verde o rojo según la ganancia: en "valor", contra lo invertido; en "precio", contra el inicio.
+  const up = mode === "value" && data.cost ? pts.at(-1)!.value >= data.cost : pts.at(-1)!.price >= pts[0].price;
   const color = up ? "var(--pos)" : "var(--neg)";
   const markers = data.trades.filter((tr) => tr.type !== "split" && tr.date >= pts[0].date).map((tr) => {
     const near = pts.reduce((a, b) => (Math.abs(t(b.date) - t(tr.date)) < Math.abs(t(a.date) - t(tr.date)) ? b : a));
