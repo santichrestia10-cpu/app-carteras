@@ -125,7 +125,15 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
                   <span className="xs muted">
                     {d.kind === "unknown" ? "No se pudo leer" : `${DOCUMENT_KIND_LABEL[d.kind]}${d.asOf ? ` al ${date(d.asOf)}` : ""} · ${d.holdings ? `${d.holdings} posiciones` : `${d.transactions} movimientos`}${d.method === "ai" ? " · leído con IA" : ""}`}
                   </span>
-                  {d.warnings.map((w, j) => <span key={j} className="xs" style={{ color: "#b45309", whiteSpace: "normal" }}>{w}</span>)}
+                  {d.warnings.slice(0, 1).map((w, j) => <span key={j} className="xs" style={{ color: "#b45309", whiteSpace: "normal" }}>{w}</span>)}
+                  {d.warnings.length > 1 && (
+                    <details className="xs" style={{ color: "#b45309", whiteSpace: "normal" }}>
+                      <summary style={{ cursor: "pointer" }}>Ver {d.warnings.length - 1} nota{d.warnings.length > 2 ? "s" : ""} más</summary>
+                      <ul style={{ margin: "6px 0 0", paddingLeft: 16, display: "flex", flexDirection: "column", gap: 4 }}>
+                        {d.warnings.slice(1).map((w, j) => <li key={j}>{w}</li>)}
+                      </ul>
+                    </details>
+                  )}
                 </div>
                 <span style={{ color: d.kind === "unknown" ? "var(--neg)" : "var(--pos)" }}>{d.kind === "unknown" ? <Alert size={20} /> : <Check size={20} />}</span>
               </div>

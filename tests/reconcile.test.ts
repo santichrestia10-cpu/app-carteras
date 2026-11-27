@@ -100,3 +100,19 @@ describe.runIf(existsSync(`${dir}/raco-migracion.json`))("migración Raco + expo
     expect(st.positions.find((p) => p.symbol === "SNDK")!.costBasis).toBeCloseTo(93128.05, 2);
   });
 });
+
+describe("combinación de documentos del mismo día", () => {
+  it("un resumen de saldos sin posiciones no le gana al archivo de tenencias", () => {
+    const base = { platform: null, accountName: null, currency: "USD", asOf: "2026-11-27", transactions: [], cash: null };
+    const statement = { fileName: "Balances_Summary.xlsx", kind: "statement" as const, method: "ai" as const, warnings: [],
+      data: { ...base, holdings: [h("CASH", 96769.32, { assetType: "cash", marketValue: 96769.32 })] } };
+    const holdings = { fileName: "Holdings.xlsx", kind: "holdings" as const, method: "tabular" as const, warnings: [],
+      data: { ...base, holdings: [h("NVDA", 773), h("MU", 169), h("FORS", 96420.99, { assetType: "cash", marketValue: 96420.99 })] } };
+    const gains = { fileName: "UGL.xlsx", kind: "gains" as const, method: "tabular" as const, warnings: [],
+      data: { ...base, holdings: [h("NVDA", 773, { costBasis: 160000 }), h("MU", 169, { costBasis: 158000 })] } };
+    const m = mergeDocuments([statement, holdings, gains]);
+    expect(m.holdings.filter((x) => x.assetType !== "cash")).toHaveLength(2);
+    expect(m.cash).toBeCloseTo(96420.99, 2);
+    expect(m.holdings.find((x) => x.symbol === "NVDA")!.costBasis).toBe(160000);
+  });
+});

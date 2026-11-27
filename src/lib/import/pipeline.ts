@@ -79,9 +79,15 @@ export function emptyImport(): CanonicalImport {
  */
 export function mergeDocuments(docs: ParsedDocument[]): CanonicalImport {
   const out = emptyImport();
-  const holdingDocs = docs.filter((d) => d.kind === "holdings" || d.kind === "statement");
   const gainDocs = docs.filter((d) => d.kind === "gains");
-  const primary = [...holdingDocs, ...gainDocs].sort((a, b) => (b.data.asOf ?? "").localeCompare(a.data.asOf ?? ""))[0];
+  // Qué documento manda en las tenencias: primero el más reciente; a igual fecha,
+  // el de tenencias sobre el de costos, y este sobre un resumen de saldos (que
+  // suele traer solo totales). Un documento sin posiciones (solo efectivo) nunca manda.
+  const RANK: Partial<Record<string, number>> = { holdings: 3, gains: 2, statement: 1 };
+  const positions = (d: ParsedDocument) => d.data.holdings.filter((h) => h.assetType !== "cash").length;
+  const primary = docs
+    .filter((d) => RANK[d.kind] && positions(d) > 0)
+    .sort((a, b) => (b.data.asOf ?? "").localeCompare(a.data.asOf ?? "") || RANK[b.kind]! - RANK[a.kind]! || positions(b) - positions(a))[0];
 
   const map = new Map<string, Holding>();
   if (primary) primary.data.holdings.forEach((h) => map.set(h.symbol, { ...h }));

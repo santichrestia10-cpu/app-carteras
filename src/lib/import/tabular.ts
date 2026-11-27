@@ -136,6 +136,9 @@ const TX_RULES: [TxType, string[]][] = [
   ["fee", ["fee", "comision", "commission", "arancel", "gasto", "derecho de mercado"]],
 ];
 
+/** Movimientos internos que se compensan entre sí (no son ingresos ni gastos). */
+const NEUTRAL = ["activity within your acct", "activity within your account", "journal", "movimiento interno"];
+
 export function inferTxType(...texts: (string | null | undefined)[]): TxType {
   const t = norm(texts.filter(Boolean).join(" "));
   for (const [type, words] of TX_RULES) if (words.some((w) => t.includes(w))) return type;
@@ -320,7 +323,7 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
   if (isTx) {
     const transactions = readTransactions(sheet.rows, m, ctx);
     if (!transactions.length) return null;
-    const unknown = transactions.filter((t) => t.type === "other").length;
+    const unknown = transactions.filter((t) => t.type === "other" && !NEUTRAL.some((w) => norm(t.description).includes(w))).length;
     if (unknown) warnings.push(`${unknown} movimiento(s) sin tipo reconocido: revisalos antes de confirmar.`);
     const dates = transactions.map((t) => t.date).sort();
     return {
