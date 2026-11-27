@@ -44,7 +44,8 @@ export default function SummaryChart({ points, currency, benchmark, evolutionHre
   const idx = sel ?? data.length - 1;
   const p = data[idx];
   const first = data[0];
-  const change = p.value - first.value;
+  // Resultado del período: lo que cambió el valor sin contar la plata que entró o salió.
+  const change = p.value - first.value - ((p.contributions ?? 0) - (first.contributions ?? 0));
   const net = p.contributions != null ? p.value - p.contributions : null;
   const vsB = p.benchmark != null ? p.value - p.benchmark : null;
   const invested = p.cash != null ? p.value - p.cash : null;
@@ -83,7 +84,7 @@ export default function SummaryChart({ points, currency, benchmark, evolutionHre
             <button key={r.k} type="button" className="chip" style={{ height: 32 }} aria-pressed={range === r.k} onClick={() => { setRange(r.k); setSel(null); }}>{r.l}</button>
           ))}
         </div>
-        <span className={`xs strong ${tone(change)}`} style={{ flex: "none" }}>{moneySigned(change, currency)} en el período</span>
+        <span className={`xs strong ${tone(change)}`} style={{ flex: "none" }}>Resultado {sel != null ? "hasta acá" : "del período"}: {moneySigned(change, currency)}</span>
       </div>
 
       <div style={{ background: "var(--bg)", borderRadius: 12, padding: "10px 12px" }} className="stack-sm" aria-live="polite">
