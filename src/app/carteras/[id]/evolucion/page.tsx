@@ -14,7 +14,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const v = await loadPortfolio(id);
   if (!v) notFound();
   const cur = v.portfolio.base_currency;
-  const { points, missing } = await evolution(v);
+  const { points, missing, note } = await evolution(v);
   const rows = [...points].reverse();
 
   return (
@@ -27,6 +27,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           Semana a semana, calculado con tus movimientos y el precio de cierre de cada viernes. “{v.benchmark.symbol}” es cuánto valdría
           haber invertido cada aporte en ese índice el mismo día.
         </p>
+        {note && <p className="xs" style={{ margin: 0, color: "#b45309" }}>{note}</p>}
         {missing.length > 0 && (
           <p className="xs" style={{ margin: 0, color: "#b45309" }}>
             Completando precios históricos de {missing.join(", ")} (el proveedor gratis da 8 por minuto). Se actualiza solo en un minuto.

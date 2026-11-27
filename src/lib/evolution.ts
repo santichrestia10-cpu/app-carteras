@@ -4,6 +4,7 @@ import type { PortfolioView } from "./data";
 import { reconstruct, weeklyDates } from "./history";
 import { netContributions } from "./portfolio";
 import { getSeries } from "./prices";
+import { isLocalListing } from "./fx";
 
 export type EvoPoint = {
   date: string; value: number; contributions: number | null; benchmark: number | null;
@@ -11,7 +12,7 @@ export type EvoPoint = {
   live?: boolean; source?: "corte" | "calculado";
 };
 
-export async function evolution(v: PortfolioView, budget = 7): Promise<{ points: EvoPoint[]; missing: string[] }> {
+export async function evolution(v: PortfolioView, budget = 7): Promise<{ points: EvoPoint[]; missing: string[]; note: string | null }> {
   const today = new Date().toISOString().slice(0, 10);
   const anchor = v.lastSnapshot;
   const firstTx = v.transactions[0]?.date ?? null;
@@ -20,11 +21,18 @@ export async function evolution(v: PortfolioView, budget = 7): Promise<{ points:
   }));
   let rebuilt: EvoPoint[] = [];
   let missing: string[] = [];
-  if (anchor && firstTx && firstTx < anchor.as_of) {
+  const base = v.portfolio.base_currency;
+  // Para reconstruir hacia atrás hacen falta las cantidades de cada compra y venta.
+  const reconstructible = !v.transactions.some((t) => (t.type === "buy" || t.type === "sell") && t.symbol && !t.quantity);
+  if (anchor && firstTx && firstTx < anchor.as_of && reconstructible) {
+    const local = new Set([
+      ...v.anchorHoldings.filter((h) => isLocalListing(h.currency, base)).map((h) => h.symbol),
+      ...v.transactions.filter((t) => t.symbol && isLocalListing(t.currency, base)).map((t) => t.symbol!),
+    ]);
     const symbols = [...new Set([
       ...v.transactions.map((t) => t.symbol).filter((x): x is string => Boolean(x)),
       ...v.anchorHoldings.filter((h) => h.assetType !== "cash").map((h) => h.symbol),
-    ])];
+    ])].filter((s) => !local.has(s) && /^[A-Z0-9.\-]{1,12}$/.test(s));
     const res = await getSeries([v.benchmark.symbol, ...symbols], firstTx, anchor.as_of, budget);
     missing = res.missing;
     const dates = weeklyDates(firstTx, anchor.as_of, v.snapshots.map((s) => s.as_of));
@@ -40,5 +48,8 @@ export async function evolution(v: PortfolioView, budget = 7): Promise<{ points:
     date: today, value: v.valuation.total, contributions: v.contributions || null, benchmark: v.benchmark.value, cash: v.valuation.cash, live: true,
     top: v.valuation.positions.slice(0, 3).map((p) => ({ symbol: p.symbol, value: p.value ?? 0 })),
   });
-  return { points, missing };
+  const note = !reconstructible && firstTx
+    ? "Las semanas anteriores no se pueden calcular: los movimientos de este broker no traen la cantidad de cada compra y venta. El gráfico se va armando con cada corte que subas."
+    : null;
+  return { points, missing, note };
 }

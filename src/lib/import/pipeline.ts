@@ -20,7 +20,26 @@ function toBase64(buf: ArrayBuffer): string {
   return Buffer.from(buf).toString("base64");
 }
 
+/**
+ * Un corte no puede tener fecha futura (algunos brokers informan la fecha de
+ * liquidación, unos días después). En ese caso se usa la fecha del nombre del
+ * archivo o la de hoy.
+ */
+export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOString().slice(0, 10)): ParsedDocument {
+  const asOf = doc.data.asOf;
+  if (!asOf || asOf <= today) return doc;
+  const m = doc.fileName.match(/(20\d{2})[-_.](\d{2})[-_.](\d{2})/);
+  const fromName = m && `${m[1]}-${m[2]}-${m[3]}` <= today ? `${m[1]}-${m[2]}-${m[3]}` : null;
+  const fixed = fromName ?? today;
+  const f = (d: string) => d.split("-").reverse().join("/");
+  return { ...doc, data: { ...doc.data, asOf: fixed }, warnings: [...doc.warnings, `El documento tenía fecha ${f(asOf)}, que es futura; se usó ${f(fixed)}.`] };
+}
+
 export async function parseDocument(file: UploadedFile): Promise<ParsedDocument> {
+  return fixFutureDate(await readDocument(file));
+}
+
+async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
   const fmt = detectFormat(file.name, file.type);
   if (fmt === "xlsx" || fmt === "csv") {
     const sheets = await readTabular(file.name, file.buffer);
@@ -68,7 +87,7 @@ export async function parseDocument(file: UploadedFile): Promise<ParsedDocument>
 }
 
 export function emptyImport(): CanonicalImport {
-  return { platform: null, accountName: null, currency: "USD", asOf: null, holdings: [], transactions: [], cash: null };
+  return { platform: null, accountName: null, currency: "USD", asOf: null, holdings: [], transactions: [], cash: null, fx: null };
 }
 
 
@@ -124,6 +143,7 @@ export function mergeDocuments(docs: ParsedDocument[]): CanonicalImport {
   out.platform = docs.map((d) => d.data.platform).find(Boolean) ?? null;
   out.accountName = docs.map((d) => d.data.accountName).find(Boolean) ?? null;
   out.currency = ref?.data.currency ?? "USD";
+  out.fx = docs.map((d) => d.data.fx).find((x) => x && Object.keys(x).length) ?? null;
   out.asOf = primary?.data.asOf ?? out.transactions.at(-1)?.date ?? null;
   out.cash = primary ? out.holdings.filter((h) => h.assetType === "cash").reduce((s, h) => s + (h.marketValue ?? h.quantity), 0) : null;
   return out;

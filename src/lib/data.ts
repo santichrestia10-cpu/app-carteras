@@ -7,6 +7,7 @@ import type { AssetType, Holding, Transaction, TxType } from "./model";
 import { benchmarkValue, buildState, netContributions, value, type Valuation } from "./portfolio";
 import { getCloses, getQuotes } from "./prices";
 import { createClient } from "./supabase/server";
+import { isLocalListing } from "./fx";
 
 export interface PortfolioRow {
   id: string;
@@ -92,7 +93,11 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean } = 
   const flows = transactions.filter((t) => t.type === "deposit" || t.type === "withdrawal");
 
   // 3ª ronda en paralelo: cotizaciones (incluido el índice) e historial del índice.
-  const symbols = state.positions.filter((p) => p.assetType !== "cash").map((p) => p.symbol);
+  // Lo que cotiza en otra moneda (CEDEARs, bonos en pesos…) se valúa con el precio del
+  // documento: el mismo ticker en EE.UU. es otro instrumento (ej. ratio del CEDEAR).
+  const symbols = state.positions
+    .filter((p) => p.assetType !== "cash" && !isLocalListing(p.currency, portfolio.base_currency) && /^[A-Z0-9.\-]{1,12}$/.test(p.symbol))
+    .map((p) => p.symbol);
   const [quotes, closes] = await Promise.all([
     getQuotes(wantBench ? [...symbols, portfolio.benchmark] : symbols),
     wantBench ? getCloses(portfolio.benchmark, flows.map((t) => t.date)) : Promise.resolve({} as Record<string, number>),

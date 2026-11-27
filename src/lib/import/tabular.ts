@@ -16,7 +16,7 @@ import type { Sheet } from "./readers";
 type Field =
   | "symbol" | "name" | "quantity" | "price" | "marketValue" | "costBasis" | "unitCost"
   | "assetClass" | "assetSubClass" | "currency" | "date" | "txType" | "description"
-  | "amount" | "fees" | "lotDate";
+  | "amount" | "fees" | "lotDate" | "available" | "pledged" | "status";
 
 /** Nombres de columna conocidos. El primero de cada lista es el más fuerte. */
 const SYNONYMS: Record<Field, string[]> = {
@@ -36,6 +36,10 @@ const SYNONYMS: Record<Field, string[]> = {
   amount: ["net amount", "importe neto", "monto neto", "amount", "importe", "monto", "neto", "total"],
   fees: ["commission / fees", "commission", "fees", "comision", "comisiones", "gastos", "aranceles"],
   lotDate: ["opening trade date", "acquisition date", "fecha de compra", "open date", "lot #", "lote"],
+  // Algunos brokers separan la cantidad en disponible + en garantía (la "cantidad" es una fórmula).
+  available: ["disponibles", "disponible", "available", "libre"],
+  pledged: ["garantia", "en garantia", "bloqueado", "pledged", "collateral"],
+  status: ["estado", "status"],
 };
 
 const ENGLISH_WORDS = ["quantity", "price", "symbol", "market value", "description", "date", "amount", "cost", "security"];
@@ -137,7 +141,16 @@ const TX_RULES: [TxType, string[]][] = [
 ];
 
 /** Movimientos internos que se compensan entre sí (no son ingresos ni gastos). */
-const NEUTRAL = ["activity within your acct", "activity within your account", "journal", "movimiento interno"];
+const NEUTRAL = ["activity within your acct", "activity within your account", "journal", "movimiento interno",
+  "caucion", "colocacion", "repurchase agreement", "pase "];
+
+/** Órdenes que no se ejecutaron: no movieron plata. */
+const NOT_EXECUTED = ["cancelad", "rechazad", "anulad", "vencid", "pendiente", "cancelled", "canceled", "rejected", "expired"];
+
+const isNeutral = (...texts: (string | null | undefined)[]) => {
+  const t = norm(texts.filter(Boolean).join(" "));
+  return NEUTRAL.some((w) => t.includes(w));
+};
 
 export function inferTxType(...texts: (string | null | undefined)[]): TxType {
   const t = norm(texts.filter(Boolean).join(" "));
@@ -175,18 +188,32 @@ function readHoldings(rows: Cell[][], m: Mapping, ctx: Ctx): { holdings: Holding
   // Filas exactamente repetidas (pasa en algunos exports) se descartan.
   const seen = new Set<string>();
   let dupes = 0;
-  const raw: { symbol: string; row: Cell[]; qty: number; isLot: boolean }[] = [];
+  const raw: { symbol: string; row: Cell[]; qty: number; isLot: boolean; section: string }[] = [];
+  // Hojas divididas en secciones ("Tipo de Activo: Bonos", "Acciones"…): la sección dice la clase.
+  const sectionOf = (row: Cell[]) => {
+    const filled = row.map(cleanText).filter(Boolean);
+    return filled.length === 1 ? filled[0].match(/^(?:tipo de activo|asset (?:type|class)|clase de activo)\s*:\s*(.+)$/i)?.[1] ?? null : null;
+  };
+  // La primera sección puede estar justo arriba del encabezado.
+  let section = sectionOf(rows[m.headerRow - 1] ?? []) ?? "";
   for (let i = m.headerRow + 1; i < rows.length; i++) {
     const row = rows[i] ?? [];
+    const sec = sectionOf(row);
+    if (sec) { section = sec; continue; }
     if (isTotalRow(row)) continue;
     const symbol = symbolOf(get(row, c.symbol)) ?? (c.symbol == null ? symbolOf(get(row, c.name)) : null);
-    const qty = num(row, c.quantity, ctx);
+    if (symbol && norm(symbol) === norm(cleanText(get(row, c.symbol)) || "") && SYNONYMS.symbol.includes(norm(symbol))) continue; // encabezado repetido
+    let qty = num(row, c.quantity, ctx);
+    if (qty == null && (c.available != null || c.pledged != null)) {
+      const a = num(row, c.available, ctx), p = num(row, c.pledged, ctx);
+      if (a != null || p != null) qty = (a ?? 0) + (p ?? 0);
+    }
     if (!symbol || qty == null) continue;
     const key = JSON.stringify(row);
     if (seen.has(key)) { dupes++; continue; }
     seen.add(key);
     const lot = c.lotDate != null ? parseDate(get(row, c.lotDate), ctx.order) : null;
-    raw.push({ symbol, row, qty, isLot: lot != null });
+    raw.push({ symbol, row, qty, isLot: lot != null, section });
   }
 
   // Exports por lote: una fila resumen por símbolo + una por lote. Si hay una
@@ -222,10 +249,10 @@ function readHoldings(rows: Cell[][], m: Mapping, ctx: Ctx): { holdings: Holding
       price = num(r.row, c.price, ctx) ?? price;
       name = name ?? (cleanText(get(r.row, c.name)) || null);
       cls = cls || cleanText(get(r.row, c.assetClass));
-      sub = sub || cleanText(get(r.row, c.assetSubClass));
+      sub = sub || cleanText(get(r.row, c.assetSubClass)) || r.section;
       currency = currency ?? (cleanText(get(r.row, c.currency)) || null);
     }
-    const assetType = inferAssetType(sub, cls, name, symbol);
+    const assetType = /^(moneda|monedas|disponibilidad|disponibilidades|efectivo|cash|currency)$/i.test(norm(sub)) ? "cash" : inferAssetType(sub, cls, name, symbol);
     if (assetType === "cash") {
       const value = hasMv ? marketValue : quantity * (price ?? 1);
       holdings.push({ symbol, name, assetType, quantity: value, price: 1, marketValue: value, costBasis: value, currency });
@@ -250,8 +277,15 @@ function readTransactions(rows: Cell[][], m: Mapping, ctx: Ctx): Transaction[] {
     if (isTotalRow(row)) continue;
     const date = parseDate(get(row, c.date), ctx.order);
     if (!date) continue;
+    if (NOT_EXECUTED.some((w) => norm(cleanText(get(row, c.status))).includes(w))) continue;
     const typeText = cleanText(get(row, c.txType));
     const desc = cleanText(get(row, c.description));
+    // Cauciones y pases: el capital sale y vuelve. En una lista de órdenes el monto
+    // no es un movimiento de efectivo, así que se registra sin importe ni posición.
+    if (isNeutral(typeText, desc, cleanText(get(row, c.symbol)))) {
+      out.push({ date, type: "other", symbol: null, quantity: null, price: null, fees: null, amount: null, currency: cleanText(get(row, c.currency)) || null, description: [typeText, desc].filter(Boolean).join(" · ") || "Movimiento interno" });
+      continue;
+    }
     // Primero el tipo declarado; si no dice nada útil (ej. "Cash"), la descripción.
     let type = inferTxType(typeText);
     if (type === "other") type = inferTxType(desc, cleanText(get(row, c.name)));
@@ -286,16 +320,23 @@ function preambleInfo(rows: Cell[][], headerRow: number, order: DateOrder) {
   let asOf: string | null = null;
   let currency: string | null = null;
   let account: string | null = null;
+  const fx: Record<string, number> = {};
   for (let i = 0; i < headerRow; i++) {
-    const text = (rows[i] ?? []).map(cleanText).filter(Boolean).join(" ");
+    const cells = rows[i] ?? [];
+    const text = cells.map(cleanText).filter(Boolean).join(" ");
     const t = norm(text);
     if (!asOf && /(as of|al dia|fecha|holdings as of|tenencia al|al \d)/.test(t)) asOf = findDateInText(text, order);
+    // Tipo de cambio informado en el encabezado: "TC USD MEP: 1657,83".
+    if (/(^| )(tc|tipo de cambio|dolar|cotizacion)( usd)? mep/.test(t) && !fx.ARS) {
+      const v = cells.map((c) => (typeof c === "number" ? c : parseNumber(c))).find((x) => x != null && x > 1);
+      if (v) fx.ARS = v;
+    }
     const cur = text.match(/\b(USD|ARS|EUR|U\$S|BRL|MXN|CLP|UYU)\b/i);
     if (!currency && cur && /(currency|moneda|values are in|valores en)/.test(t)) currency = cur[1].toUpperCase().replace("U$S", "USD");
     const acc = text.match(/(account(?: number)?|cuenta(?: comitente)?|comitente)\s*[:#]?\s*([A-Z0-9-]{4,})/i);
     if (!account && acc) account = acc[2];
   }
-  return { asOf, currency, account };
+  return { asOf, currency, account, fx: Object.keys(fx).length ? fx : null };
 }
 
 export interface TabularResult {
@@ -323,7 +364,7 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
   if (isTx) {
     const transactions = readTransactions(sheet.rows, m, ctx);
     if (!transactions.length) return null;
-    const unknown = transactions.filter((t) => t.type === "other" && !NEUTRAL.some((w) => norm(t.description).includes(w))).length;
+    const unknown = transactions.filter((t) => t.type === "other" && !isNeutral(t.description) && t.description !== "Movimiento interno").length;
     if (unknown) warnings.push(`${unknown} movimiento(s) sin tipo reconocido: revisalos antes de confirmar.`);
     const dates = transactions.map((t) => t.date).sort();
     return {
@@ -340,7 +381,7 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
   if (c.quantity == null) return null;
   const { holdings, lotsMerged, dupes } = readHoldings(sheet.rows, m, ctx);
   if (!holdings.length) return null;
-  const isGains = c.lotDate != null || lotsMerged > 0 || (c.unitCost != null && c.marketValue == null);
+  const isGains = c.lotDate != null || lotsMerged > 0 || (c.unitCost != null && c.marketValue == null && c.price == null);
   if (dupes) warnings.push(`Se ignoraron ${dupes} fila(s) repetidas del archivo.`);
   const asOf = pre.asOf ?? fromName;
   if (!asOf) warnings.push("No se encontró la fecha del documento: indicala antes de confirmar.");
@@ -349,7 +390,7 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
     kind: isGains ? "gains" : "holdings",
     data: {
       platform: null, accountName: pre.account, currency: pre.currency ?? "USD",
-      asOf, holdings, transactions: [], cash: cash || null,
+      asOf, holdings, transactions: [], cash: cash || null, fx: pre.fx,
     },
     warnings,
   };

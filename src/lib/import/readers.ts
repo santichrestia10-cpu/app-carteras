@@ -30,6 +30,8 @@ function cellValue(v: ExcelJS.CellValue): Cell {
     if ("richText" in v) return (v as ExcelJS.CellRichTextValue).richText.map((t) => t.text).join("");
     if ("text" in v) return String((v as ExcelJS.CellHyperlinkValue).text);
     if ("error" in v) return null;
+    // Fórmula sin resultado calculado (archivos generados por sistemas): no hay valor.
+    if ("formula" in v || "sharedFormula" in v) return null;
   }
   return String(v);
 }

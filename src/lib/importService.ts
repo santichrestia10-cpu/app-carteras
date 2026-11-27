@@ -9,7 +9,9 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mergeDocuments, parseDocument, type UploadedFile } from "./import/pipeline";
 import { txKey } from "./keys";
-import { CanonicalImportSchema, HistoryPointSchema, type CanonicalImport, type HistoryPoint, type Transaction } from "./model";
+import { CanonicalImportSchema, HistoryPointSchema, type CanonicalImport, type HistoryPoint, type ParsedDocument, type Transaction } from "./model";
+import { convertImport, foreignCurrencies } from "./fx";
+import { rateFunction } from "./fxRates";
 import { benchmarkValue, buildState, netContributions, value } from "./portfolio";
 import { getCloses } from "./prices";
 import { cashAdjustment, reconcile, splitTransaction, type PreviousState } from "./reconcile";
@@ -57,6 +59,7 @@ export async function analyze(db: SupabaseClient, userId: string, portfolioId: s
     docs.push({ ...parsed, id: row?.id as string | undefined });
   }
   const usable = docs.filter((d) => d.kind !== "unknown");
+  await toBaseCurrency(db, portfolioId, usable);
   const batch = mergeDocuments(usable);
   const history = usable.flatMap((d) => d.history ?? []);
   const { prev, keys } = await previousState(db, portfolioId);
@@ -68,6 +71,34 @@ export async function analyze(db: SupabaseClient, userId: string, portfolioId: s
     reconciliation: rec,
     previousAsOf: prev?.asOf ?? null,
   };
+}
+
+/**
+ * Pasa cada documento a la moneda base de la cartera (ej. pesos a dólar MEP).
+ * Se hace antes de combinar para que los movimientos repetidos se reconozcan.
+ */
+async function toBaseCurrency(db: SupabaseClient, portfolioId: string, docs: ParsedDocument[]) {
+  const { data: p } = await db.from("portfolios").select("base_currency").eq("id", portfolioId).maybeSingle();
+  const base = (p?.base_currency as string | undefined) ?? "USD";
+  const currencies = [...new Set(docs.flatMap((d) => foreignCurrencies(d.data, base)))];
+  if (!currencies.length) return;
+  const docRates = Object.assign({}, ...docs.map((d) => d.data.fx ?? {})) as Record<string, number>;
+  const asOf = docs.map((d) => d.data.asOf).filter(Boolean).sort().at(-1) ?? null;
+  const rate = await rateFunction(currencies, docRates, asOf);
+  const f = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 2 });
+  for (const d of docs) {
+    if (!foreignCurrencies(d.data, base).length) continue;
+    const res = convertImport(d.data, base, rate);
+    d.data = res.data;
+    const cur = [...new Set([...res.used.map((u) => u.currency), ...foreignCurrencies({ ...res.data, currency: "" }, base)])];
+    const ref = res.used[0] ?? (d.data.asOf ? { currency: cur[0], rate: rate(cur[0], d.data.asOf), date: d.data.asOf } : null);
+    const label = cur.includes("ARS") ? "al dólar MEP de cada fecha" : "al tipo de cambio de cada fecha";
+    d.warnings = [
+      `Montos en ${cur.join(", ")} pasados a ${base} ${label}${ref?.rate ? ` (${f(ref.rate)} el ${ref.date?.split("-").reverse().join("/")})` : ""}. El monto original queda en cada movimiento.`,
+      ...(res.missing ? [`${res.missing} monto(s) no se pudieron convertir por falta de tipo de cambio: revisalos.`] : []),
+      ...d.warnings,
+    ];
+  }
 }
 
 export const ConfirmInput = z.object({

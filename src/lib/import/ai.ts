@@ -70,6 +70,13 @@ Reglas:
 - Si el documento tiene filas de resumen por instrumento y filas por lote, usá una sola posición por instrumento.
 - Números: interpretá bien el formato (1.234,56 o 1,234.56). Fechas en yyyy-mm-dd.
 - Efectivo, money market y saldos en moneda van como assetType "cash".
+- Monedas: un mismo documento puede mezclar monedas (ej. pesos y dólares). Poné en "currency" de cada
+  posición y de cada movimiento la moneda en que está expresado ESE monto (ARS, USD…). No conviertas nada.
+- asOf es la fecha de las tenencias o de emisión del reporte, nunca una fecha de liquidación futura.
+- Cauciones, pases y colocaciones de corto plazo (colocación y su vencimiento) van como type "other",
+  sin symbol ni quantity, con su importe.
+- En brokers argentinos, una "Renta" o "Dividendo" con importe negativo en otra moneda es una retención: type "tax".
+- Si el documento informa un tipo de cambio (ej. "TC USD MEP"), anotalo en warnings con su valor.
 - Anotá en warnings todo lo que no estés seguro de haber leído bien.
 Respondé con el objeto JSON pedido.`;
 

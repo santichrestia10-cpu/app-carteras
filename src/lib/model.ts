@@ -79,6 +79,8 @@ export const CanonicalImportSchema = z.object({
   transactions: z.array(TransactionSchema).default([]),
   /** Efectivo disponible si el documento lo informa aparte de las tenencias. */
   cash: z.number().nullish(),
+  /** Tipos de cambio que informa el documento: unidades de cada moneda por 1 USD (ej. { ARS: 1657.8 }). */
+  fx: z.record(z.string(), z.number()).nullish(),
 });
 export type CanonicalImport = z.infer<typeof CanonicalImportSchema>;
 
