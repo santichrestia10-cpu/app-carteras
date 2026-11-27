@@ -60,6 +60,8 @@ export interface PortfolioView {
   changeSinceLast: { amount: number; pct: number; date: string } | null;
   daysSinceDocument: number | null;
   hasLivePrices: boolean;
+  /** Tenencias del último corte con detalle (ancla para reconstruir la evolución). */
+  anchorHoldings: Holding[];
 }
 
 export async function loadPortfolio(id: string, opts: { benchmark?: boolean } = {}): Promise<PortfolioView | null> {
@@ -119,5 +121,6 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean } = 
     changeSinceLast,
     daysSinceDocument: refDate ? Math.floor((Date.now() - Date.parse(refDate)) / 86400_000) : null,
     hasLivePrices: valuation.positions.some((p) => p.priceSource === "live"),
+    anchorHoldings: holdings,
   };
 }

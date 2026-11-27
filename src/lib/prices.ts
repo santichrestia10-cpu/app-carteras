@@ -120,3 +120,49 @@ export async function getCloses(symbol: string, dates: string[]): Promise<Record
   }
   return out;
 }
+
+export type Series = { date: string; close: number }[];
+
+/**
+ * Cierres diarios de varios símbolos entre dos fechas, de una sola consulta a
+ * la caché. Lo que falta se pide a Twelve Data, como máximo `budget` símbolos
+ * por llamada (el plan gratis permite 8 por minuto); el resto queda en `missing`
+ * y se completa en la próxima visita.
+ */
+export async function getSeries(symbols: string[], from: string, to: string, budget = 7): Promise<{ series: Record<string, Series>; missing: string[] }> {
+  const unique = [...new Set(symbols)];
+  const db = createServiceClient();
+  const start = new Date(Date.parse(from) - 10 * 86400_000).toISOString().slice(0, 10);
+  const series: Record<string, Series> = Object.fromEntries(unique.map((s) => [s, []]));
+  if (db && unique.length) {
+    // Paginado: la API devuelve hasta 1000 filas por consulta.
+    for (let offset = 0; ; offset += 1000) {
+      const { data } = await db.from("price_history").select("symbol, date, close").in("symbol", unique).gte("date", start).lte("date", to).order("date").range(offset, offset + 999);
+      (data ?? []).forEach((r) => series[r.symbol]?.push({ date: r.date, close: Number(r.close) }));
+      if (!data || data.length < 1000) break;
+    }
+  }
+  const DAY = 86400_000;
+  const covered = (s: Series) => s.length > 0 && Date.parse(s[0].date) <= Date.parse(from) + 7 * DAY && Date.parse(s[s.length - 1].date) >= Date.parse(to) - 7 * DAY;
+  const missing: string[] = [];
+  const key = process.env.TWELVEDATA_API_KEY;
+  let left = key ? budget : 0;
+  for (const sym of unique) {
+    if (covered(series[sym])) continue;
+    if (left <= 0) { missing.push(sym); continue; }
+    left--;
+    try {
+      const d = (await fetchJson(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=1day&start_date=${start}&end_date=${to}&outputsize=5000&apikey=${key}`)) as { values?: { datetime: string; close: string }[]; code?: number };
+      if (d.code === 429) { left = 0; missing.push(sym); continue; }
+      const rows = (d.values ?? []).map((v) => ({ date: v.datetime.slice(0, 10), close: Number(v.close) })).filter((v) => v.close > 0).sort((a, b) => a.date.localeCompare(b.date));
+      if (rows.length) {
+        series[sym] = rows;
+        if (db) await db.from("price_history").upsert(rows.map((r) => ({ symbol: sym, ...r })));
+      }
+      // Sin datos (símbolo no cubierto por el proveedor): queda vacío y se usa el precio de las operaciones.
+    } catch {
+      missing.push(sym);
+    }
+  }
+  return { series, missing };
+}
