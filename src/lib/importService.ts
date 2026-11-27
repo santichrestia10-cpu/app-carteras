@@ -82,10 +82,16 @@ async function findCached(db: SupabaseClient, portfolioId: string, hash: string)
   return (data?.[0] as DocRow | undefined) ?? null;
 }
 
+/** Aviso para un archivo que ya se había cargado y confirmado antes. */
+function alreadyLoaded(row: DocRow): string[] {
+  if (row.status !== "confirmed") return [];
+  const f = row.created_at.slice(0, 10).split("-").reverse().join("/");
+  return [`Ya habías cargado este mismo archivo el ${f}: lo que ya está guardado no se duplica.`];
+}
+
 function fromCache(row: DocRow, name: string): DocSummary {
   const d = row.parsed!;
-  const f = row.created_at.slice(0, 10).split("-").reverse().join("/");
-  return summarize(row.id, { ...d, fileName: name || d.fileName }, true, row.status === "confirmed" ? [`Ya habías cargado este mismo archivo el ${f}: lo que ya está guardado no se duplica.`] : []);
+  return summarize(row.id, { ...d, fileName: name || d.fileName }, true, alreadyLoaded(row));
 }
 
 export interface FileRef {
@@ -171,7 +177,7 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
   const { data: lastSnap } = await db.from("snapshots").select("as_of, total_value").eq("portfolio_id", portfolioId).not("total_value", "is", null).order("as_of", { ascending: false }).limit(1).maybeSingle();
   const total = batch.holdings.length ? value(buildState({ asOf: batch.asOf ?? "", holdings: batch.holdings }, []), {}).total : null;
   return {
-    documents: docs.map((d) => summarize(d.id, d, false)),
+    documents: docs.map((d) => summarize(d.id, d, false, alreadyLoaded(byId.get(d.id)!))),
     batch,
     history,
     reconciliation: rec,
@@ -302,7 +308,7 @@ export async function confirm(db: SupabaseClient, portfolioId: string, input: z.
   }
   if (error) throw new Error("No se pudo guardar. No se cambió nada en la cartera: probá de nuevo. (" + error.message + ")");
   const out = (data ?? {}) as { saved?: number; snapshot?: boolean; history?: number };
-  return { saved: out.saved ?? 0, snapshot: Boolean(out.snapshot), history: out.history ?? 0 };
+  return { saved: out.saved ?? 0, snapshot: Boolean(out.snapshot), history: out.history ?? 0, atomic: true };
 }
 
 async function historyPoints(db: SupabaseClient, portfolioId: string, history: HistoryPoint[], txs: Transaction[], benchmarkSymbol: string, skip: string | null | undefined) {
@@ -340,5 +346,5 @@ async function legacySave(db: SupabaseClient, portfolioId: string, txRows: Recor
   }
   if (documentIds.length) await db.from("documents").update({ status: "confirmed" }).in("id", documentIds);
   if (platform) await db.from("portfolios").update({ platform }).eq("id", portfolioId).is("platform", null);
-  return { saved: txRows.length, snapshot: Boolean(snapshot), history: historyRows.length };
+  return { saved: txRows.length, snapshot: Boolean(snapshot), history: historyRows.length, atomic: false };
 }
