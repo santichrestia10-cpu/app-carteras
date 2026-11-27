@@ -6,6 +6,7 @@ import "server-only";
 import type { AssetType, Holding, Transaction, TxType } from "./model";
 import { benchmarkValue, buildState, netContributions, value, type Valuation } from "./portfolio";
 import { getArQuotes, getCloses, getQuotes } from "./prices";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { isLocalListing, normCurrency } from "./fx";
 
@@ -65,8 +66,13 @@ export interface PortfolioView {
   anchorHoldings: Holding[];
 }
 
-export async function loadPortfolio(id: string, opts: { benchmark?: boolean } = {}): Promise<PortfolioView | null> {
-  const supabase = await createClient();
+/**
+ * Arma la vista de una cartera. Por defecto con el cliente del usuario (la seguridad
+ * por fila filtra lo ajeno); el revisor de alertas y los links compartidos pasan
+ * el cliente de servicio, después de comprobar por su cuenta a quién pertenece.
+ */
+export async function loadPortfolio(id: string, opts: { benchmark?: boolean; client?: SupabaseClient } = {}): Promise<PortfolioView | null> {
+  const supabase = opts.client ?? (await createClient());
   // 1ª ronda, todo en paralelo: cartera, cortes, movimientos, notas, último documento.
   const [{ data: portfolio }, { data: snaps }, { data: txs }, { data: notes }, { data: lastDoc }] = await Promise.all([
     supabase.from("portfolios").select("id, name, platform, base_currency, benchmark, created_at").eq("id", id).maybeSingle(),

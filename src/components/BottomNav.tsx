@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Grid, ListIcon, Swap, Trend } from "./icons";
+import { Bell, Grid, ListIcon, Swap, Trend } from "./icons";
 
 export default function BottomNav({ id }: { id: string }) {
   const path = usePathname();
@@ -11,6 +11,7 @@ export default function BottomNav({ id }: { id: string }) {
     { href: `${base}/posiciones`, label: "Posiciones", icon: <ListIcon /> },
     { href: `${base}/evolucion`, label: "Evolución", icon: <Trend /> },
     { href: `${base}/movimientos`, label: "Movimientos", icon: <Swap /> },
+    { href: `${base}/alertas`, label: "Alertas", icon: <Bell /> },
   ];
   if (path.endsWith("/cargar") || path.endsWith("/ajustes")) return null;
   return (

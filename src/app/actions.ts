@@ -113,3 +113,68 @@ export async function deleteTransaction(portfolioId: string, id: string) {
   await supabase.from("transactions").delete().eq("id", id);
   revalidatePath(`/carteras/${portfolioId}`, "layout");
 }
+
+// ---------- Alertas ----------
+
+const AlertInput = z.object({
+  kind: z.enum(["price_above", "price_below", "day_move"]),
+  symbol: z.string().trim().toUpperCase().max(30).optional(),
+  threshold: z.coerce.number().positive("Poné un valor mayor a cero"),
+});
+
+export async function createAlert(portfolioId: string, input: { kind: string; symbol?: string; threshold: number | string }): Promise<FormState> {
+  const parsed = AlertInput.safeParse({ ...input, threshold: typeof input.threshold === "string" ? input.threshold.replace(/\./g, "").replace(",", ".") : input.threshold });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const a = parsed.data;
+  if (a.kind !== "day_move" && !a.symbol) return { error: "Elegí un ticker." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("alerts").insert({ portfolio_id: portfolioId, kind: a.kind, symbol: a.symbol || null, threshold: a.threshold });
+  if (error) return { error: error.message };
+  revalidatePath(`/carteras/${portfolioId}/alertas`);
+  return { ok: true };
+}
+
+export async function setAlertActive(portfolioId: string, id: string, active: boolean) {
+  const supabase = await createClient();
+  // Al reactivar, se borra el último disparo para que vuelva a avisar.
+  await supabase.from("alerts").update({ active, ...(active ? { triggered_at: null } : {}) }).eq("id", id);
+  revalidatePath(`/carteras/${portfolioId}/alertas`);
+}
+
+export async function deleteAlert(portfolioId: string, id: string) {
+  const supabase = await createClient();
+  await supabase.from("alerts").delete().eq("id", id);
+  revalidatePath(`/carteras/${portfolioId}/alertas`);
+}
+
+/** Revisa ya las alertas de esta cartera (además de la revisión automática cada 15 minutos). */
+export async function checkAlertsNow(portfolioId: string): Promise<{ fired: number; error?: string }> {
+  const supabase = await createClient();
+  const { data: p } = await supabase.from("portfolios").select("id").eq("id", portfolioId).maybeSingle();
+  if (!p) return { fired: 0, error: "Cartera no encontrada." };
+  const { checkAlerts } = await import("@/lib/alertCheck");
+  const r = await checkAlerts(portfolioId);
+  revalidatePath(`/carteras/${portfolioId}/alertas`);
+  return { fired: r.fired };
+}
+
+export async function markEventsRead(portfolioId: string) {
+  const supabase = await createClient();
+  await supabase.from("alert_events").update({ read_at: new Date().toISOString() }).eq("portfolio_id", portfolioId).is("read_at", null);
+}
+
+// ---------- Compartir (solo lectura) ----------
+
+export async function createShare(portfolioId: string, label: string): Promise<FormState & { token?: string }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("shares").insert({ portfolio_id: portfolioId, label: label.trim().slice(0, 80) || null }).select("token").single();
+  if (error) return { error: error.message };
+  revalidatePath(`/carteras/${portfolioId}/ajustes`);
+  return { ok: true, token: data.token as string };
+}
+
+export async function revokeShare(portfolioId: string, id: string) {
+  const supabase = await createClient();
+  await supabase.from("shares").update({ revoked_at: new Date().toISOString() }).eq("id", id);
+  revalidatePath(`/carteras/${portfolioId}/ajustes`);
+}

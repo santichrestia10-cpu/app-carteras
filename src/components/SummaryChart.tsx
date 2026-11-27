@@ -15,7 +15,7 @@ const RANGES = [{ k: "all", l: "Todo", m: 0 }, { k: "6m", l: "6M", m: 6 }, { k: 
  * el valor de ese día (invertido, efectivo, aportes, resultado, índice y las
  * posiciones más grandes). Sin tocar, muestra el valor de ahora.
  */
-export default function SummaryChart({ points, currency, benchmark, evolutionHref }: { points: ChartPoint[]; currency: string; benchmark: string; evolutionHref: string }) {
+export default function SummaryChart({ points, currency, benchmark, evolutionHref }: { points: ChartPoint[]; currency: string; benchmark: string; evolutionHref?: string }) {
   const [range, setRange] = useState<(typeof RANGES)[number]["k"]>("all");
   const [sel, setSel] = useState<number | null>(null);
   const ref = useRef<SVGSVGElement>(null);
@@ -104,7 +104,7 @@ export default function SummaryChart({ points, currency, benchmark, evolutionHre
         )}
         {sel == null && <span className="xs muted">Tocá o deslizá sobre el gráfico para ver cualquier semana.</span>}
       </div>
-      <Link href={evolutionHref} className="link-btn" style={{ alignSelf: "flex-start", padding: 0 }}>Ver evolución completa →</Link>
+      {evolutionHref && <Link href={evolutionHref} className="link-btn" style={{ alignSelf: "flex-start", padding: 0 }}>Ver evolución completa →</Link>}
     </div>
   );
 }
