@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { saveNote } from "@/app/actions";
 import { ASSET_TYPE_LABEL, type AssetType } from "@/lib/model";
 import type { ValuedPosition } from "@/lib/portfolio";
@@ -9,13 +9,17 @@ import { colorFor } from "./colors";
 
 type Sort = "value" | "pct_asc" | "pct_desc" | "weight" | "az";
 
-export default function PositionsList({ portfolioId, currency, positions, notes, tradeCounts }: {
+export default function PositionsList({ portfolioId, currency, positions, notes, tradeCounts, initialType = "", initialSort = "value", initialOpen = null }: {
   portfolioId: string; currency: string; positions: ValuedPosition[]; notes: Record<string, string>; tradeCounts: Record<string, number>;
+  initialType?: string; initialSort?: string; initialOpen?: string | null;
 }) {
   const [q, setQ] = useState("");
-  const [type, setType] = useState<AssetType | "">("");
-  const [sort, setSort] = useState<Sort>("value");
-  const [open, setOpen] = useState<string | null>(null);
+  const [type, setType] = useState<AssetType | "">(positions.some((p) => p.assetType === initialType) ? (initialType as AssetType) : "");
+  const [sort, setSort] = useState<Sort>((["value", "pct_asc", "pct_desc", "weight", "az"] as const).includes(initialSort as Sort) ? (initialSort as Sort) : "value");
+  const [open, setOpen] = useState<string | null>(initialOpen);
+  useEffect(() => {
+    if (initialOpen) document.getElementById(`pos-${initialOpen}`)?.scrollIntoView({ block: "center" });
+  }, [initialOpen]);
   const types = useMemo(() => [...new Set(positions.map((p) => p.assetType))], [positions]);
   const maxW = Math.max(...positions.map((p) => p.weight ?? 0), 0.0001);
 
@@ -57,7 +61,7 @@ export default function PositionsList({ portfolioId, currency, positions, notes,
       </div>
       <div className="stack" style={{ gap: 10 }}>
         {rows.map((p) => (
-          <article key={p.symbol} className={`card stack-sm${open === p.symbol ? " selected" : ""}`} style={{ padding: "14px 16px" }}>
+          <article key={p.symbol} id={`pos-${p.symbol}`} className={`card stack-sm${open === p.symbol ? " selected" : ""}`} style={{ padding: "14px 16px" }}>
             <button type="button" onClick={() => setOpen(open === p.symbol ? null : p.symbol)} aria-expanded={open === p.symbol}
               style={{ all: "unset", cursor: "pointer", display: "flex", flexDirection: "column", gap: 6 }}>
               <div className="row"><span className="strong" style={{ fontSize: 17 }}>{p.symbol}</span><span className="strong num">{money(p.value, currency)}</span></div>

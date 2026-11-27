@@ -13,9 +13,9 @@ const GROUPS: { k: string; l: string; types: TxType[] }[] = [
   { k: "costs", l: "Impuestos y comisiones", types: ["tax", "fee"] },
 ];
 
-export default function Movements({ portfolioId, currency, transactions, initialTicker }: { portfolioId: string; currency: string; transactions: Tx[]; initialTicker: string }) {
+export default function Movements({ portfolioId, currency, transactions, initialTicker, initialGroup = "" }: { portfolioId: string; currency: string; transactions: Tx[]; initialTicker: string; initialGroup?: string }) {
   const [ticker, setTicker] = useState(initialTicker);
-  const [group, setGroup] = useState("");
+  const [group, setGroup] = useState(GROUPS.some((g) => g.k === initialGroup) ? initialGroup : "");
   const [adding, setAdding] = useState(false);
   const tickers = useMemo(() => [...new Set(transactions.map((t) => t.symbol).filter(Boolean) as string[])].sort(), [transactions]);
   const rows = transactions.filter((t) => (!ticker || t.symbol === ticker) && (!group || GROUPS.find((g) => g.k === group)!.types.includes(t.type)));
@@ -33,6 +33,12 @@ export default function Movements({ portfolioId, currency, transactions, initial
         {GROUPS.map((g) => <button key={g.k} type="button" className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>{g.l}</button>)}
       </div>
       {adding && <AddForm portfolioId={portfolioId} onDone={() => setAdding(false)} />}
+      {rows.length > 0 && (
+        <div className="row small" style={{ padding: "0 2px" }}>
+          <span className="muted">{rows.length} movimiento{rows.length === 1 ? "" : "s"}</span>
+          <span className={`strong num ${tone(rows.reduce((s, t) => s + (t.amount ?? 0), 0))}`}>Neto {money(rows.reduce((s, t) => s + (t.amount ?? 0), 0), currency, 2)}</span>
+        </div>
+      )}
       {!rows.length && <div className="card empty">No hay movimientos{ticker || group ? " con estos filtros" : ". Cargá documentos o agregá los aportes a mano"}.</div>}
       <div className="stack" style={{ gap: 10 }}>
         {rows.map((t) => <Row key={t.id} t={t} currency={currency} portfolioId={portfolioId} />)}
@@ -48,7 +54,7 @@ function Row({ t, currency, portfolioId }: { t: Tx; currency: string; portfolioI
       <div className="row">
         <div style={{ display: "flex", gap: 8, alignItems: "baseline", minWidth: 0 }}>
           {t.symbol && <span className="strong">{t.symbol}</span>}
-          <span className="xs" style={{ border: "1px solid var(--line)", borderRadius: 999, padding: "1px 8px", color: "var(--muted)" }}>{TX_TYPE_LABEL[t.type]}</span>
+          <span className="xs" style={{ border: "1px solid var(--line)", borderRadius: 999, padding: "1px 8px", color: "var(--muted)" }}>{t.type === "other" && /activity within|journal|interno/i.test(t.description ?? "") ? "Movimiento interno" : TX_TYPE_LABEL[t.type]}</span>
         </div>
         <span className={`strong num ${tone(t.amount)}`}>{t.type === "split" ? "sin desembolso" : money(t.amount, currency, 2)}</span>
       </div>

@@ -118,3 +118,15 @@ h1, h2, h3 { margin: 0; }
 .sk { border-radius: var(--radius); background: linear-gradient(90deg, #e9ebef 0%, #f3f4f6 50%, #e9ebef 100%); background-size: 200% 100%; }
 @media (prefers-reduced-motion: no-preference) { .sk { animation: sk 1.2s ease-in-out infinite; } }
 @keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* Panel inferior (tarjetas con detalle) */
+.sheet { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 85dvh; border-radius: 20px 20px 0 0; background: var(--surface); color: var(--ink); box-shadow: 0 -8px 30px rgba(14, 23, 38, 0.18); }
+.sheet::backdrop { background: rgba(14, 23, 38, 0.35); }
+.sheet-body { padding: 18px 20px calc(24px + env(safe-area-inset-bottom)); overflow-y: auto; max-height: 85dvh; }
+@media (prefers-reduced-motion: no-preference) { .sheet[open] { animation: sheet-up 0.22s ease-out; } }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+.kv:last-child { border-bottom: 0; }
+.kv.total { font-weight: 600; border-top: 1px solid var(--line); border-bottom: 0; }
+.tap { cursor: pointer; }
+.tap:active { background: var(--bg); }

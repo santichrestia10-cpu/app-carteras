@@ -15,6 +15,9 @@ export interface HistoryPointOut {
   benchmark: number | null;
   /** Posiciones valorizadas con un precio aproximado (sin cotización ese día). */
   approx: number;
+  cash: number;
+  /** Las 3 posiciones de mayor valor ese día. */
+  top: { symbol: string; value: number }[];
 }
 
 const QTY_SIGN: Partial<Record<Transaction["type"], 1 | -1>> = { buy: 1, transfer_in: 1, split: 1, sell: -1, transfer_out: -1 };
@@ -94,15 +97,17 @@ export function reconstruct(
       if (sign && t.symbol && t.quantity) qty.set(t.symbol, (qty.get(t.symbol) ?? 0) - sign * t.quantity * splitFactorAfter(t.symbol, t.date));
     }
     let value = cash, approx = 0;
+    const vals: { symbol: string; value: number }[] = [];
     for (const [sym, q] of qty) {
       if (Math.abs(q) < 1e-6) continue;
       let p = closeOn(prices[sym], date);
       if (p == null) { p = lastTrade(sym, date); approx++; }
       value += q * (p ?? 0);
+      vals.push({ symbol: sym, value: q * (p ?? 0) });
     }
     const contributions = netContributions(transactions, date) || null;
     const bench = benchmark ? benchmarkValue(flows.filter((t) => t.date <= date), (d) => closeOn(benchmark, d), closeOn(benchmark, date)) : null;
-    out.push({ date, value, contributions, benchmark: bench, approx });
+    out.push({ date, value, contributions, benchmark: bench, approx, cash, top: vals.sort((a, b) => b.value - a.value).slice(0, 3) });
   }
   // Antes del primer movimiento la cuenta no existía: se descartan esos puntos.
   const first = transactions.map((t) => t.date).sort()[0];
@@ -118,7 +123,11 @@ export function reconstruct(
     const gap = p0.value - p0.contributions;
     if (onlyCash && Math.abs(gap) < 0.05 * p0.value) {
       const t0 = Date.parse(p0.date), t1 = Date.parse(anchor.asOf);
-      for (const p of pts) p.value -= gap * (1 - (Date.parse(p.date) - t0) / Math.max(1, t1 - t0));
+      for (const p of pts) {
+        const adj = gap * (1 - (Date.parse(p.date) - t0) / Math.max(1, t1 - t0));
+        p.value -= adj;
+        p.cash -= adj;
+      }
     }
   }
   return pts;
