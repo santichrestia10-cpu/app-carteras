@@ -1,6 +1,6 @@
 "use client";
-import { useActionState, useMemo, useState, useTransition } from "react";
-import { addTransaction, deleteTransaction, type FormState } from "@/app/actions";
+import { useMemo, useState, useTransition } from "react";
+import { addTransaction, deleteTransaction } from "@/app/actions";
 import { TX_TYPE_LABEL, TX_TYPES, type Transaction, type TxType } from "@/lib/model";
 import { date, money, price, qty, tone } from "@/lib/format";
 
@@ -22,17 +22,17 @@ export default function Movements({ portfolioId, currency, transactions, initial
 
   return (
     <>
-      <div className="row" style={{ alignItems: "center" }}>
-        <select className="select" style={{ width: "auto", height: 40 }} aria-label="Filtrar por ticker" value={ticker} onChange={(e) => setTicker(e.target.value)}>
+      <div className="row" style={{ alignItems: "center", gap: 10 }}>
+        <select className="select" style={{ flex: 1, minWidth: 0, height: 40 }} aria-label="Filtrar por ticker" value={ticker} onChange={(e) => setTicker(e.target.value)}>
           <option value="">Todos los tickers</option>
           {tickers.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <button type="button" className="btn primary" style={{ height: 40 }} onClick={() => setAdding(!adding)}>{adding ? "Cerrar" : "Agregar"}</button>
+        <button type="button" className="btn primary" style={{ height: 40, flex: "none" }} onClick={() => setAdding(!adding)}>{adding ? "Cerrar" : "+ Agregar"}</button>
       </div>
       <div className="chips" role="group" aria-label="Tipo de movimiento">
         {GROUPS.map((g) => <button key={g.k} type="button" className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>{g.l}</button>)}
       </div>
-      {adding && <AddForm portfolioId={portfolioId} onDone={() => setAdding(false)} />}
+      {adding && <AddForm portfolioId={portfolioId} currency={currency} onDone={() => setAdding(false)} />}
       {rows.length > 0 && (
         <div className="row small" style={{ padding: "0 2px" }}>
           <span className="muted">{rows.length} movimiento{rows.length === 1 ? "" : "s"}</span>
@@ -69,38 +69,162 @@ function Row({ t, currency, portfolioId }: { t: Tx; currency: string; portfolioI
   );
 }
 
-function AddForm({ portfolioId, onDone }: { portfolioId: string; onDone: () => void }) {
-  const [type, setType] = useState<TxType>("deposit");
-  const [state, action, pending] = useActionState(async (s: FormState, f: FormData) => {
-    const r = await addTransaction(portfolioId, s, f);
-    if (r?.ok) onDone();
-    return r;
-  }, undefined);
-  const trade = ["buy", "sell", "split", "transfer_in", "transfer_out"].includes(type);
+type Draft = { date: string; type: TxType; symbol: string; quantity: string; price: string; fees: string; amount: string; currency: string; description: string };
+const TRADE: TxType[] = ["buy", "sell", "split", "transfer_in", "transfer_out"];
+const AMOUNT_LABEL: Partial<Record<TxType, string>> = {
+  deposit: "Monto que ingresó", withdrawal: "Monto que retiraste", dividend: "Dividendo cobrado", interest: "Interés cobrado",
+  tax: "Impuesto o retención", fee: "Comisión cobrada", capital_return: "Capital devuelto",
+};
+const num = (v: string) => { const n = Number(v.replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
+const today = () => new Date().toISOString().slice(0, 10);
+const blank = (currency: string): Draft => ({ date: today(), type: "buy", symbol: "", quantity: "", price: "", fees: "", amount: "", currency, description: "" });
+
+function toForm(d: Draft): FormData {
+  const f = new FormData();
+  Object.entries(d).forEach(([k, v]) => { if (v !== "") f.set(k, k === "quantity" || k === "price" || k === "fees" || k === "amount" ? String(num(v) ?? "") : v); });
+  return f;
+}
+
+function fromTx(t: Transaction, currency: string): Draft {
+  const s = (v: number | null | undefined) => (v == null ? "" : String(Math.round(Math.abs(v) * 1e6) / 1e6).replace(".", ","));
+  return { date: t.date, type: t.type, symbol: t.symbol ?? "", quantity: s(t.quantity), price: s(t.price), fees: s(t.fees), amount: s(t.amount), currency: t.currency ?? currency, description: t.description ?? "" };
+}
+
+function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; currency: string; onDone: () => void }) {
+  const [d, setD] = useState<Draft>(() => blank(currency));
+  const [many, setMany] = useState<Draft[]>([]);
+  const [reading, setReading] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const set = (k: keyof Draft) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
+  const trade = TRADE.includes(d.type);
+  const q = num(d.quantity), p = num(d.price), fee = num(d.fees) ?? 0;
+  const total = d.amount ? num(d.amount) : q != null && p != null ? q * p + (d.type === "sell" ? -fee : fee) : null;
+  const cur = d.currency === "ARS" ? "ARS" : currency;
+
+  async function readCapture(file: File) {
+    setReading(true); setError(null); setNote(null);
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      const res = await fetch(`/api/carteras/${portfolioId}/leer-orden`, { method: "POST", body });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "No se pudo leer la imagen.");
+      const drafts = (json.transactions as Transaction[]).map((t) => fromTx(t, currency));
+      if (drafts.length === 1) { setD(drafts[0]); setMany([]); setNote("Completado desde la captura: revisá los datos y guardá."); }
+      else { setMany(drafts); setNote(`La captura tiene ${drafts.length} operaciones.`); }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function save(list: Draft[]) {
+    setError(null);
+    start(async () => {
+      for (const item of list) {
+        const r = await addTransaction(portfolioId, undefined, toForm(item));
+        if (r?.error) { setError(`${item.symbol || TX_TYPE_LABEL[item.type]}: ${r.error}`); return; }
+      }
+      onDone();
+    });
+  }
+
   return (
-    <form action={action} className="card stack">
+    <div className="card stack">
       <h2 className="h2">Agregar movimiento</h2>
-      <div className="grid2">
-        <div className="field"><label htmlFor="t-date">Fecha</label><input id="t-date" name="date" type="date" className="input" required defaultValue={new Date().toISOString().slice(0, 10)} /></div>
-        <div className="field"><label htmlFor="t-type">Tipo</label>
-          <select id="t-type" name="type" className="select" value={type} onChange={(e) => setType(e.target.value as TxType)}>
-            {TX_TYPES.filter((x) => x !== "other").map((x) => <option key={x} value={x}>{TX_TYPE_LABEL[x]}</option>)}
-          </select>
+      <label className="btn" style={{ width: "100%", borderStyle: "dashed", opacity: reading ? 0.6 : 1 }}>
+        <input type="file" accept="image/*,application/pdf" hidden disabled={reading} onChange={(e) => { const f = e.target.files?.[0]; if (f) readCapture(f); e.target.value = ""; }} />
+        {reading ? "Leyendo la captura…" : "📷 Completar con una captura de la orden"}
+      </label>
+      {note && <div className="xs" style={{ color: "var(--accent)" }}>{note}</div>}
+
+      {many.length > 1 ? (
+        <div className="stack-sm">
+          {many.map((m, i) => (
+            <div key={i} className="row small" style={{ borderBottom: "1px solid var(--line)", padding: "6px 0" }}>
+              <span><b>{m.symbol || TX_TYPE_LABEL[m.type]}</b> · {TX_TYPE_LABEL[m.type]}{m.quantity ? ` · ${m.quantity} × ${m.price}` : ""}</span>
+              <span className="muted">{m.currency} {m.amount || ""}</span>
+            </div>
+          ))}
+          {error && <div className="error">{error}</div>}
+          <button type="button" className="btn primary" disabled={pending} onClick={() => save(many)}>{pending ? "Guardando…" : `Guardar las ${many.length}`}</button>
+          <button type="button" className="link-btn" onClick={() => { setMany([]); setNote(null); }}>Cargar a mano</button>
         </div>
-      </div>
-      {(trade || ["dividend", "tax"].includes(type)) && <div className="field"><label htmlFor="t-sym">Ticker</label><input id="t-sym" name="symbol" className="input" autoCapitalize="characters" /></div>}
-      {trade && (
-        <div className="grid3">
-          <div className="field"><label htmlFor="t-q">Cantidad</label><input id="t-q" name="quantity" inputMode="decimal" className="input" /></div>
-          {type !== "split" && <div className="field"><label htmlFor="t-p">Precio</label><input id="t-p" name="price" inputMode="decimal" className="input" /></div>}
-          {type !== "split" && <div className="field"><label htmlFor="t-f">Comisión</label><input id="t-f" name="fees" inputMode="decimal" className="input" /></div>}
-        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); save([d]); }}>
+          <div className="grid2">
+            <div className="field"><label htmlFor="t-type">Qué pasó</label>
+              <select id="t-type" className="select" value={d.type} onChange={(e) => setD({ ...d, type: e.target.value as TxType })}>
+                {TX_TYPES.filter((x) => x !== "other").map((x) => <option key={x} value={x}>{TX_TYPE_LABEL[x]}</option>)}
+              </select>
+            </div>
+            <div className="field"><label htmlFor="t-date">Fecha</label><input id="t-date" type="date" className="input" required value={d.date} onChange={set("date")} /></div>
+          </div>
+          {(trade || ["dividend", "tax", "interest", "capital_return"].includes(d.type)) && (
+            <div className="field"><label htmlFor="t-sym">Ticker {trade ? "" : "(opcional)"}</label>
+              <input id="t-sym" className="input" autoCapitalize="characters" placeholder="Ej. AAPL, GGAL, AL30" value={d.symbol} onChange={set("symbol")} />
+            </div>
+          )}
+          {trade && (
+            <>
+              <div className="grid2">
+                <div className="field"><label htmlFor="t-q">{d.type === "split" ? "Acciones que se suman" : "Cantidad"}</label>
+                  <input id="t-q" inputMode="decimal" className="input" placeholder={d.type === "split" ? "Ej. 434" : "Ej. 10"} value={d.quantity} onChange={set("quantity")} />
+                  <span className="xs muted">Acciones, cuotapartes o nominales</span>
+                </div>
+                {d.type !== "split" && (
+                  <div className="field"><label htmlFor="t-p">Precio por unidad</label>
+                    <input id="t-p" inputMode="decimal" className="input" placeholder="Ej. 185,50" value={d.price} onChange={set("price")} />
+                    <span className="xs muted">Lo que pagaste por cada una</span>
+                  </div>
+                )}
+              </div>
+              {d.type !== "split" && (
+                <div className="grid2">
+                  <div className="field"><label htmlFor="t-f">Comisión (opcional)</label>
+                    <input id="t-f" inputMode="decimal" className="input" placeholder="Ej. 1,50" value={d.fees} onChange={set("fees")} />
+                    <span className="xs muted">Total de gastos de la orden</span>
+                  </div>
+                  <CurrencyField d={d} base={currency} onChange={set("currency")} />
+                </div>
+              )}
+            </>
+          )}
+          {!trade && (
+            <div className="grid2">
+              <div className="field"><label htmlFor="t-a">{AMOUNT_LABEL[d.type] ?? "Monto"}</label>
+                <input id="t-a" inputMode="decimal" className="input" required placeholder="Ej. 1.000" value={d.amount} onChange={set("amount")} />
+              </div>
+              <CurrencyField d={d} base={currency} onChange={set("currency")} />
+            </div>
+          )}
+          <div className="field"><label htmlFor="t-d">Nota (opcional)</label><input id="t-d" className="input" placeholder="Ej. compra recomendada por el asesor" value={d.description} onChange={set("description")} /></div>
+          {trade && d.type !== "split" && total != null && (
+            <div className="row small" style={{ background: "var(--bg)", borderRadius: 10, padding: "10px 12px" }}>
+              <span className="muted">{d.type === "buy" || d.type === "transfer_in" ? "Sale de la cuenta" : "Entra a la cuenta"}</span>
+              <span className="strong num">{money(total, cur, 2)}</span>
+            </div>
+          )}
+          {d.type === "split" && <p className="xs muted" style={{ margin: 0 }}>Ej.: tenías 62 y con un split 8:1 pasás a 496 → poné 434.</p>}
+          {d.currency === "ARS" && currency !== "ARS" && <p className="xs muted" style={{ margin: 0 }}>Se guarda en {currency} al dólar MEP de esa fecha (queda anotado el monto en pesos).</p>}
+          {error && <div className="error">{error}</div>}
+          <button className="btn primary" disabled={pending}>{pending ? "Guardando…" : "Guardar"}</button>
+        </form>
       )}
-      {!trade && <div className="field"><label htmlFor="t-a">Monto</label><input id="t-a" name="amount" inputMode="decimal" className="input" required /></div>}
-      <div className="field"><label htmlFor="t-d">Nota (opcional)</label><input id="t-d" name="description" className="input" /></div>
-      {type === "split" && <p className="xs muted" style={{ margin: 0 }}>En un split, la cantidad es la de acciones que se suman (ej. 62 → 496 en un 8:1: poné 434).</p>}
-      {state?.error && <div className="error">{state.error}</div>}
-      <button className="btn primary" disabled={pending}>{pending ? "Guardando…" : "Guardar"}</button>
-    </form>
+    </div>
+  );
+}
+
+function CurrencyField({ d, base, onChange }: { d: Draft; base: string; onChange: (e: { target: { value: string } }) => void }) {
+  return (
+    <div className="field"><label htmlFor="t-cur">Moneda</label>
+      <select id="t-cur" className="select" value={d.currency} onChange={onChange}>
+        <option value={base}>{base === "USD" ? "Dólares (USD)" : base}</option>
+        {base !== "ARS" && <option value="ARS">Pesos (ARS)</option>}
+      </select>
+    </div>
   );
 }

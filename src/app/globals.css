@@ -67,7 +67,10 @@ h1, h2, h3 { margin: 0; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .link-btn { background: none; border: 0; padding: 8px 0; color: var(--accent); cursor: pointer; font-size: 13px; font-weight: 500; }
 
-.field { display: flex; flex-direction: column; gap: 6px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* iOS le da un ancho mínimo propio al selector de fecha y se sale de su columna. */
+input[type="date"].input { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; display: block; text-align: left; line-height: 46px; }
+input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .field label { font-size: 14px; font-weight: 500; }
 .input, .select, .textarea { height: 48px; border: 1px solid #d4d8df; border-radius: 12px; padding: 0 14px; background: var(--surface); font-size: 16px; width: 100%; }
 .textarea { height: auto; min-height: 110px; padding: 12px 14px; line-height: 1.45; }

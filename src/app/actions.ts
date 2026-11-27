@@ -2,6 +2,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { convertImport, normCurrency } from "@/lib/fx";
+import { rateFunction } from "@/lib/fxRates";
+import type { Transaction } from "@/lib/model";
 import { txKey } from "@/lib/keys";
 import { TX_TYPES } from "@/lib/model";
 import { createClient } from "@/lib/supabase/server";
@@ -67,6 +70,7 @@ const TxInput = z.object({
   fees: z.coerce.number().nonnegative().optional(),
   amount: z.coerce.number().optional(),
   description: z.string().trim().max(500).optional(),
+  currency: z.string().trim().max(5).optional(),
 });
 
 /** Carga manual de un movimiento (aporte, retiro, compra, venta…). */
@@ -87,8 +91,17 @@ export async function addTransaction(portfolioId: string, _: FormState, form: Fo
   }
   if (["buy", "sell", "split"].includes(t.type) && (!t.symbol || !t.quantity)) return { error: "Indicá el ticker y la cantidad." };
   if (["deposit", "withdrawal", "dividend", "interest", "tax", "fee", "capital_return"].includes(t.type) && amount == null) return { error: "Indicá el monto." };
-  const row = { ...t, symbol: t.symbol || null, amount: amount ?? null, quantity: t.quantity ?? null, price: t.price ?? null, fees: t.fees ?? null, description: t.description || "Carga manual" };
+  let row: Transaction = { ...t, symbol: t.symbol || null, amount: amount ?? null, quantity: t.quantity ?? null, price: t.price ?? null, fees: t.fees ?? null, currency: normCurrency(t.currency) ?? null, description: t.description || "Carga manual" };
   const supabase = await createClient();
+  // Si se cargó en otra moneda (ej. pesos), se pasa a la de la cartera al tipo de cambio de ese día.
+  const { data: pf } = await supabase.from("portfolios").select("base_currency").eq("id", portfolioId).maybeSingle();
+  const base = (pf?.base_currency as string | undefined) ?? "USD";
+  if (row.currency && row.currency !== normCurrency(base)) {
+    const rate = await rateFunction([row.currency], {}, null);
+    const conv = convertImport({ currency: base, asOf: row.date, holdings: [], transactions: [row] }, base, rate);
+    if (conv.missing) return { error: `No hay tipo de cambio de ${row.currency} para esa fecha.` };
+    row = conv.data.transactions[0];
+  }
   const { error } = await supabase.from("transactions").insert({ portfolio_id: portfolioId, ...row, dedupe_key: txKey(row) + "|manual|" + Date.now() });
   if (error) return { error: error.message };
   revalidatePath(`/carteras/${portfolioId}`, "layout");
