@@ -9,6 +9,7 @@ type Alert = { id: string; kind: AlertKind; symbol: string | null; threshold: nu
 type Event = { id: string; title: string; body: string; created_at: string; read_at: string | null };
 
 const ALL = "__cartera__";
+const when = (iso: string) => new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
 export default function AlertsManager({ portfolioId, currency, positions, alerts, events, portfolioDayPct }: {
   portfolioId: string; currency: string; positions: Pos[]; alerts: Alert[]; events: Event[]; portfolioDayPct: number | null;
@@ -24,7 +25,7 @@ export default function AlertsManager({ portfolioId, currency, positions, alerts
           <h2 className="h2">Últimos avisos</h2>
           {events.map((e) => (
             <div key={e.id} className="stack-sm" style={{ gap: 2, padding: "8px 0", borderTop: "1px solid var(--line-soft)" }}>
-              <div className="row small"><b>{e.title}</b><span className="xs muted" style={{ flex: "none" }}>{date(e.created_at.slice(0, 10), false)} {e.created_at.slice(11, 16)}</span></div>
+              <div className="row small"><b>{e.title}</b><span className="xs muted" style={{ flex: "none" }}>{when(e.created_at)}</span></div>
               <span className="xs muted">{e.body}</span>
             </div>
           ))}
