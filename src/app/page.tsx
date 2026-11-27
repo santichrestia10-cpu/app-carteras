@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { signOut } from "./actions";
 import { listPortfolios, loadPortfolio } from "@/lib/data";
 import { money, moneySigned, pct, date, tone } from "@/lib/format";
 import { ASSET_TYPE_LABEL } from "@/lib/model";
@@ -40,7 +39,7 @@ export default async function Home() {
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <PrivacyToggle />
-          <form action={signOut}><button className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión"><User size={20} /></button></form>
+          <Link href="/cuenta" className="icon-btn" aria-label="Mi cuenta" title="Mi cuenta"><User size={20} /></Link>
         </div>
       </header>
 

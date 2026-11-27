@@ -6,9 +6,10 @@
 import { AppExportSchema, CanonicalImportSchema, type CanonicalImport, type Holding, type ParsedDocument } from "../model";
 import { txKey } from "../keys";
 export { txKey };
-import { aiAvailable, extractWithAi } from "./ai";
-import { detectFormat, readTabular, sheetsToText } from "./readers";
-import { guessPlatform, parseSheets } from "./tabular";
+import { aiAvailable, aiErrorMessage, chunkText, extractWithAi, ReadError } from "./ai";
+import { decodeText, detectFormat, readTabular, sheetsToText, type Sheet } from "./readers";
+import { guessPlatform, parseSheets, quality } from "./tabular";
+export { chunkText };
 
 export interface UploadedFile {
   name: string;
@@ -35,8 +36,28 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
   return { ...doc, data: { ...doc.data, asOf: fixed }, warnings: [...doc.warnings, `El documento tenía fecha ${f(asOf)}, que es futura; se usó ${f(fixed)}.`] };
 }
 
+/** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
+export const PARSER_VERSION = "2026-11-27c";
+
+function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
+  return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };
+}
+
+/**
+ * Lee un archivo y lo deja en el formato canónico. Nunca tira error: si no se
+ * puede leer, devuelve el documento como "no reconocido" con el motivo y qué hacer.
+ */
 export async function parseDocument(file: UploadedFile): Promise<ParsedDocument> {
-  const doc = fixFutureDate(await readDocument(file));
+  let doc: ParsedDocument;
+  try {
+    doc = await readDocument(file);
+  } catch (e) {
+    return failed(file.name, e instanceof ReadError ? e.message : aiErrorMessage(e), "ai");
+  }
+  if (doc.kind !== "unknown" && !doc.data.holdings.length && !doc.data.transactions.length && !doc.history?.length) {
+    return failed(file.name, "No encontramos tenencias ni movimientos en este archivo. Fijate que sea el reporte de tenencias, de movimientos o de resultados de la cuenta.", doc.method);
+  }
+  doc = cleanUp(fixFutureDate(doc));
   const { data, dropped } = dropRepos(doc.data);
   if (!dropped) return doc;
   const note = !data.transactions.length && !data.holdings.length
@@ -45,114 +66,134 @@ export async function parseDocument(file: UploadedFile): Promise<ParsedDocument>
   return { ...doc, data, warnings: [note, ...doc.warnings] };
 }
 
+/** Controles finales, iguales para cualquier lector: datos imposibles se corrigen o se avisan. */
+export function cleanUp(doc: ParsedDocument, today = new Date().toISOString().slice(0, 10)): ParsedDocument {
+  const warnings = [...doc.warnings];
+  const bySymbol = new Map<string, Holding>();
+  let zero = 0;
+  for (const h of doc.data.holdings) {
+    const symbol = h.symbol.trim().toUpperCase();
+    if (!symbol || !Number.isFinite(h.quantity) || (h.quantity === 0 && !h.marketValue)) { zero++; continue; }
+    const cur = bySymbol.get(symbol);
+    if (!cur) { bySymbol.set(symbol, { ...h, symbol }); continue; }
+    // Misma posición en dos filas: se suman.
+    const sum = (a?: number | null, b?: number | null) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+    bySymbol.set(symbol, { ...cur, quantity: cur.quantity + h.quantity, marketValue: sum(cur.marketValue, h.marketValue), costBasis: sum(cur.costBasis, h.costBasis) });
+  }
+  if (zero) warnings.push(`Se ignoraron ${zero} posición(es) sin cantidad.`);
+  const future = doc.data.transactions.filter((t) => t.date > today).length;
+  const transactions = doc.data.transactions.filter((t) => t.date <= today && t.date >= "1990-01-01");
+  if (future) warnings.push(`Se ignoraron ${future} movimiento(s) con fecha futura (todavía no se liquidaron).`);
+  const holdings = [...bySymbol.values()];
+  const noValue = holdings.filter((h) => h.assetType !== "cash" && h.price == null && h.marketValue == null).length;
+  if (noValue) warnings.push(`${noValue} posición(es) no traen precio ni valor: se van a valuar con la cotización en vivo, si existe.`);
+  return { ...doc, data: { ...doc.data, holdings, transactions }, warnings };
+}
+
+function imageType(buffer: ArrayBuffer): "image/png" | "image/jpeg" | "image/webp" | "image/gif" {
+  const b = new Uint8Array(buffer, 0, 12);
+  if (b[0] === 0x89 && b[1] === 0x50) return "image/png";
+  if (b[0] === 0x47 && b[1] === 0x49) return "image/gif";
+  if (b[0] === 0x52 && b[1] === 0x49) return "image/webp";
+  return "image/jpeg";
+}
+
+/** Texto de las planillas en partes, repitiendo los encabezados de cada hoja en cada parte. */
+function sheetChunks(sheets: Sheet[]): string[] {
+  return sheets.flatMap((s) => {
+    const text = sheetsToText([s]);
+    return text.length > 9000 ? chunkText(text, 6500, 14) : [text];
+  }).filter((t) => t.split("\n").length > 1);
+}
+
 async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
-  const fmt = detectFormat(file.name, file.type);
-  if (fmt === "xlsx" || fmt === "csv") {
-    const sheets = await readTabular(file.name, file.buffer);
+  if (!file.buffer.byteLength) return failed(file.name, "El archivo está vacío. Volvé a descargarlo de tu broker.");
+  const fmt = detectFormat(file.name, file.type, file.buffer);
+
+  if (fmt === "xlsx" || fmt === "csv" || fmt === "html") {
+    let sheets: Sheet[];
+    try {
+      sheets = await readTabular(file.name, file.buffer);
+    } catch {
+      return failed(file.name, "No se pudo abrir la planilla: puede estar dañada o protegida con contraseña. Abrila, guardala de nuevo como .xlsx (o CSV) y subila otra vez.");
+    }
+    sheets = sheets.filter((s) => s.rows.some((r) => r?.some((c) => c != null && c !== "")));
+    if (!sheets.length) return failed(file.name, "La planilla está vacía.");
     const platform = guessPlatform(sheets);
     const res = parseSheets(sheets, file.name);
-    if (res) {
-      return { fileName: file.name, kind: res.kind, method: "tabular", data: { ...res.data, platform: res.data.platform ?? platform }, warnings: res.warnings };
+    const tabular: ParsedDocument | null = res && { fileName: file.name, kind: res.kind, method: "tabular", data: { ...res.data, platform: res.data.platform ?? platform }, warnings: res.warnings };
+    const score = res ? quality(res.data) : 0;
+    if (tabular && (score >= 0.6 || !aiAvailable())) {
+      return score < 0.6 ? { ...tabular, warnings: ["La planilla se leyó con dudas: revisá bien los datos antes de confirmar.", ...tabular.warnings] } : tabular;
     }
-    if (!aiAvailable()) {
-      return { fileName: file.name, kind: "unknown", method: "tabular", data: emptyImport(), warnings: ["No se reconoció la estructura de la planilla y la lectura con IA no está configurada."] };
+    if (!aiAvailable()) return failed(file.name, "No se reconoció la estructura de la planilla. Probá con el reporte de tenencias o movimientos tal como lo descarga tu broker.");
+    // La lectura fija no alcanzó (o quedó con dudas): segunda lectura con IA, y se usa la mejor.
+    try {
+      const ai = await extractWithAi({ fileName: file.name, chunks: sheetChunks(sheets) });
+      const aiDoc: ParsedDocument = { fileName: file.name, method: "ai", ...ai, data: { ...ai.data, platform: ai.data.platform ?? platform, fx: res?.data.fx ?? null } };
+      return tabular && score >= quality(ai.data) ? tabular : aiDoc;
+    } catch (e) {
+      if (tabular) return { ...tabular, warnings: ["La planilla se leyó con dudas: revisá bien los datos antes de confirmar.", ...tabular.warnings] };
+      throw e;
     }
-    const ai = await extractWithAi({ fileName: file.name, text: sheetsToText(sheets) });
-    return { fileName: file.name, method: "ai", ...ai, data: { ...ai.data, platform: ai.data.platform ?? platform } };
   }
   if (fmt === "pdf") {
-    // PDF con texto: se lee por partes en paralelo (los resúmenes largos no entran
-    // en una sola respuesta). Escaneado o sin texto: la IA mira el documento entero.
-    const pages = await pdfPages(file.buffer);
-    if (pages.join("").trim().length > 300) {
-      const chunks = chunkText(pages.join("\n"), 6500);
-      const parts = await Promise.all(chunks.map((text, i) => extractWithAi({ fileName: `${file.name} (parte ${i + 1} de ${chunks.length})`, text })));
-      return { fileName: file.name, method: "ai", ...combineParts(parts) };
+    // PDF con texto: se lee por partes en paralelo (los resúmenes largos no entran en una
+    // sola respuesta). Escaneado o sin texto: la IA mira el documento entero.
+    const pdf = await pdfPages(file.buffer);
+    if (pdf.locked) return failed(file.name, "El PDF está protegido con contraseña. Guardalo sin contraseña (Imprimir → Guardar como PDF) o subí capturas de pantalla.", "ai");
+    const text = pdf.pages.join("\n");
+    if (text.trim().length > 300) {
+      const ai = await extractWithAi({ fileName: file.name, text });
+      return { fileName: file.name, method: "ai", ...ai };
     }
+    if (pdf.pages.length > 90 || file.buffer.byteLength > 25 * 1024 * 1024) return failed(file.name, "El PDF es una imagen escaneada demasiado larga para leerla de una vez. Subilo por partes o descargá el reporte en Excel.", "ai");
     const ai = await extractWithAi({ fileName: file.name, pdfBase64: toBase64(file.buffer) });
     return { fileName: file.name, method: "ai", ...ai };
   }
   if (fmt === "image") {
-    const ext = file.name.toLowerCase().split(".").pop();
-    const mediaType = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/jpeg";
-    const ai = await extractWithAi({ fileName: file.name, image: { base64: toBase64(file.buffer), mediaType } });
+    const ai = await extractWithAi({ fileName: file.name, image: { base64: toBase64(file.buffer), mediaType: imageType(file.buffer) } });
     return { fileName: file.name, method: "ai", ...ai };
   }
-  if (fmt === "text" && file.name.toLowerCase().endsWith(".json")) {
+  if (fmt === "json") {
     // Archivo de migración propio o datos ya en formato canónico: no hace falta IA.
     try {
-      const json = JSON.parse(new TextDecoder().decode(file.buffer));
+      const json = JSON.parse(decodeText(file.buffer));
       const app = AppExportSchema.safeParse(json);
       if (app.success) {
         const d = app.data.import;
         return { fileName: file.name, kind: d.holdings.length ? "holdings" : "transactions", method: "tabular", data: d, warnings: [], history: app.data.history };
       }
       const canon = CanonicalImportSchema.safeParse(json);
-      if (canon.success) return { fileName: file.name, kind: canon.data.holdings.length ? "holdings" : "transactions", method: "tabular", data: canon.data, warnings: [] };
+      if (canon.success && (canon.data.holdings.length || canon.data.transactions.length)) return { fileName: file.name, kind: canon.data.holdings.length ? "holdings" : "transactions", method: "tabular", data: canon.data, warnings: [] };
     } catch {
       // No es JSON válido: se intenta con IA abajo.
     }
   }
-  if (fmt === "text") {
-    const ai = await extractWithAi({ fileName: file.name, text: new TextDecoder().decode(file.buffer).slice(0, 200_000) });
+  if (fmt === "json" || fmt === "text") {
+    const ai = await extractWithAi({ fileName: file.name, text: decodeText(file.buffer).slice(0, 400_000) });
     return { fileName: file.name, method: "ai", ...ai };
   }
-  return { fileName: file.name, kind: "unknown", method: "tabular", data: emptyImport(), warnings: ["Tipo de archivo no soportado. Usá Excel, CSV, PDF o una imagen."] };
+  if (fmt === "heic") return failed(file.name, "La foto está en formato HEIC, que no se puede leer. Sacá una captura de pantalla o elegí la foto desde la galería (se convierte sola a JPG).");
+  if (fmt === "xls-old") return failed(file.name, "Es un Excel de formato antiguo (.xls) o protegido con contraseña. Abrilo y guardalo como .xlsx, o descargá el reporte en CSV o PDF.");
+  if (fmt === "office") return failed(file.name, "Es un documento de Word u otro formato que no se puede leer. Exportalo a PDF y subí el PDF.");
+  return failed(file.name, "Tipo de archivo no soportado. Usá Excel (.xlsx), CSV, PDF o una foto o captura (JPG, PNG).");
 }
 
-async function pdfPages(buffer: ArrayBuffer): Promise<string[]> {
+async function pdfPages(buffer: ArrayBuffer): Promise<{ pages: string[]; locked: boolean }> {
   try {
     const { getDocumentProxy, extractText } = await import("unpdf");
     const pdf = await getDocumentProxy(new Uint8Array(buffer.slice(0)));
     const { text } = await extractText(pdf, { mergePages: false });
-    return text as string[];
-  } catch {
-    return [];
+    return { pages: text as string[], locked: false };
+  } catch (e) {
+    const err = e as { name?: string; message?: string };
+    return { pages: [], locked: /password/i.test(`${err.name} ${err.message}`) };
   }
-}
-
-/**
- * Parte el texto en trozos de un tamaño aproximado, cortando solo antes de una
- * línea que empieza un movimiento (tiene una fecha). Así ninguna fila queda
- * partida entre dos trozos (ej. el importe en la página siguiente).
- */
-export function chunkText(text: string, maxChars: number): string[] {
-  const lines = text.split(/\r?\n/);
-  const out: string[] = [];
-  let cur: string[] = [];
-  let len = 0;
-  const startsRow = (l: string) => /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b/.test(l);
-  for (const l of lines) {
-    if (len > maxChars && startsRow(l)) { out.push(cur.join("\n")); cur = []; len = 0; }
-    cur.push(l);
-    len += l.length + 1;
-  }
-  if (cur.length) out.push(cur.join("\n"));
-  return out;
-}
-
-type AiPart = Awaited<ReturnType<typeof extractWithAi>>;
-
-/** Une las partes leídas de un mismo documento. */
-export function combineParts(parts: AiPart[]): AiPart {
-  const data = emptyImport();
-  for (const p of parts) {
-    data.holdings.push(...p.data.holdings);
-    data.transactions.push(...p.data.transactions);
-    data.platform ??= p.data.platform ?? null;
-    data.accountName ??= p.data.accountName ?? null;
-    if (p.data.asOf && (!data.asOf || p.data.asOf > data.asOf)) data.asOf = p.data.asOf;
-    if (p.data.cash != null) data.cash = (data.cash ?? 0) + p.data.cash;
-  }
-  data.currency = parts.find((p) => p.data.currency)?.data.currency ?? "USD";
-  const kinds = parts.map((p) => p.kind);
-  const kind = data.holdings.some((h) => h.assetType !== "cash") ? (kinds.includes("gains") && !kinds.includes("holdings") ? "gains" : "holdings")
-    : data.transactions.length ? "transactions" : kinds.find((k) => k !== "unknown") ?? "unknown";
-  return { kind, data, warnings: [...new Set(parts.flatMap((p) => p.warnings))] };
 }
 
 const REPO = /(caucion|colocacion|repurchase|apcolfut|apcolcon|\bpase\b)/;
-const plain = (s: string | null | undefined) => (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const plain = (s: string | null | undefined) => (s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /**
  * Cauciones y pases: cada día sale el capital y vuelve con intereses. Listarlos
@@ -188,6 +229,15 @@ export function mergeDocuments(docs: ParsedDocument[]): CanonicalImport {
 
   const map = new Map<string, Holding>();
   if (primary) primary.data.holdings.forEach((h) => map.set(h.symbol, { ...h }));
+  // Varias tenencias del mismo día (ej. varias capturas de una lista larga) se completan
+  // entre sí: se agregan las posiciones que al documento principal le faltan.
+  if (primary?.kind === "holdings") {
+    for (const d of docs) {
+      if (d === primary || d.kind !== "holdings") continue;
+      if (d.data.asOf && primary.data.asOf && d.data.asOf !== primary.data.asOf) continue;
+      for (const h of d.data.holdings) if (!map.has(h.symbol)) map.set(h.symbol, { ...h });
+    }
+  }
   for (const g of gainDocs) {
     if (g === primary) continue;
     for (const h of g.data.holdings) {

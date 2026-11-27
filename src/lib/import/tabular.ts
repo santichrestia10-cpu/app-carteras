@@ -396,12 +396,61 @@ export function parseSheet(sheet: Sheet, fileName: string): TabularResult | null
   };
 }
 
+/**
+ * Lee todas las hojas (o tablas) del archivo y las combina: un mismo Excel puede
+ * traer las tenencias en una hoja, los movimientos en otra y los costos en otra.
+ */
 export function parseSheets(sheets: Sheet[], fileName: string): TabularResult | null {
-  for (const s of sheets) {
-    const r = parseSheet(s, fileName);
-    if (r) return r;
+  const results = sheets.map((s) => parseSheet(s, fileName)).filter((r): r is TabularResult => r != null);
+  if (!results.length) return null;
+  if (results.length === 1) return results[0];
+  const withPositions = (r: TabularResult) => r.data.holdings.filter((h) => h.assetType !== "cash").length;
+  const holdingDocs = results.filter((r) => r.kind === "holdings");
+  const gainDocs = results.filter((r) => r.kind === "gains");
+  const txDocs = results.filter((r) => r.kind === "transactions");
+  const primaryList = holdingDocs.length ? holdingDocs : gainDocs;
+  const map = new Map<string, Holding>();
+  // Varias hojas de tenencias (ej. una por tipo de activo) se suman; la misma posición repetida no.
+  for (const r of primaryList) for (const h of r.data.holdings) if (!map.has(h.symbol)) map.set(h.symbol, { ...h });
+  if (holdingDocs.length) {
+    for (const g of gainDocs) for (const h of g.data.holdings) {
+      const cur = map.get(h.symbol);
+      if (cur && cur.costBasis == null && h.costBasis != null && Math.abs(h.quantity - cur.quantity) < 1e-6) cur.costBasis = h.costBasis;
+    }
   }
-  return null;
+  const holdings = [...map.values()];
+  const transactions = txDocs.flatMap((r) => r.data.transactions).sort((a, b) => a.date.localeCompare(b.date));
+  const main = [...primaryList].sort((a, b) => withPositions(b) - withPositions(a))[0] ?? txDocs[0];
+  const cash = holdings.filter((h) => h.assetType === "cash").reduce((sum, h) => sum + (h.marketValue ?? 0), 0);
+  return {
+    kind: holdings.length ? (holdingDocs.length ? "holdings" : "gains") : "transactions",
+    data: {
+      ...main.data,
+      asOf: primaryList.map((r) => r.data.asOf).find(Boolean) ?? main.data.asOf,
+      accountName: results.map((r) => r.data.accountName).find(Boolean) ?? null,
+      fx: results.map((r) => r.data.fx).find(Boolean) ?? null,
+      holdings, transactions, cash: holdings.length ? cash || null : null,
+    },
+    warnings: [...new Set(results.flatMap((r) => r.warnings))],
+  };
+}
+
+/** Qué tan confiable es una lectura (0 a 1): si la fija sale baja, se pide una segunda lectura a la IA. */
+export function quality(data: CanonicalImport): number {
+  const hs = data.holdings.filter((h) => h.assetType !== "cash");
+  const txs = data.transactions;
+  let score = 1;
+  if (hs.length) {
+    const valued = hs.filter((h) => h.price != null || h.marketValue != null).length / hs.length;
+    const odd = hs.filter((h) => h.symbol.length > 25 || /^\d+([.,]\d+)?$/.test(h.symbol)).length / hs.length;
+    score = Math.min(score, valued, 1 - odd);
+  }
+  if (txs.length) {
+    const unknown = txs.filter((t) => t.type === "other" && t.description !== "Movimiento interno" && !isNeutral(t.description)).length / txs.length;
+    const empty = txs.filter((t) => t.amount == null && t.quantity == null && t.type !== "other").length / txs.length;
+    score = Math.min(score, 1 - unknown, 1 - empty);
+  }
+  return hs.length || data.holdings.length || txs.length ? score : 0;
 }
 
 /** Reconoce la plataforma por pistas en el texto del archivo (solo informativo). */

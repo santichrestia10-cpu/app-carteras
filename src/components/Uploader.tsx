@@ -1,79 +1,194 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { DOCUMENT_KIND_LABEL, type CanonicalImport, type DocumentKind, type HistoryPoint } from "@/lib/model";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DOCUMENT_KIND_LABEL, type CanonicalImport, type HistoryPoint } from "@/lib/model";
+import type { DocSummary } from "@/lib/importService";
 import type { Issue, Reconciliation } from "@/lib/reconcile";
 import { describeIssue } from "@/lib/reconcile";
-import { date, money, qty } from "@/lib/format";
+import { api, ApiError, goToLogin } from "@/lib/http";
+import { prepareFile, PrepareError, usesAi } from "@/lib/prepareFile";
+import { createClient } from "@/lib/supabase/browser";
+import { date, money, pct, price, qty } from "@/lib/format";
 import { Alert, Check, Upload } from "./icons";
 
-type DocInfo = { id?: string; fileName: string; kind: DocumentKind; method: "tabular" | "ai"; warnings: string[]; holdings: number; transactions: number; asOf: string | null };
-type Analysis = { documents: DocInfo[]; batch: CanonicalImport; history: HistoryPoint[]; reconciliation: Reconciliation; previousAsOf: string | null };
+type Analysis = {
+  documents: DocSummary[]; batch: CanonicalImport; history: HistoryPoint[]; reconciliation: Reconciliation; previousAsOf: string | null;
+  total: number | null; previous: { asOf: string; total: number } | null;
+};
+type Status = "preparing" | "uploading" | "reading" | "done" | "error";
+type Item = { key: string; original: File; name: string; ai: boolean; status: Status; startedAt: number; doc?: DocSummary; error?: string };
+
+const MAX_FILES = 10;
+const PARALLEL = 3;
+/** Hasta este tamaño, si falla la subida al almacenamiento, el archivo se manda directo en el pedido. */
+const DIRECT_LIMIT = 4 * 1024 * 1024;
+const ACCEPT = ".xlsx,.xlsm,.xls,.csv,.tsv,.txt,.htm,.html,.json";
+const ACCEPT_AI = `${ACCEPT},.pdf,image/*,.heic,.heif`;
 
 export default function Uploader({ portfolioId, currency, aiEnabled }: { portfolioId: string; currency: string; aiEnabled: boolean }) {
   const router = useRouter();
-  const input = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<File[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
   const [drag, setDrag] = useState(false);
-  const [busy, setBusy] = useState<"analyzing" | "saving" | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [res, setRes] = useState<Analysis | null>(null);
+  const [combining, setCombining] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sessionLost, setSessionLost] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [asOf, setAsOf] = useState("");
   const [splits, setSplits] = useState<Record<string, boolean>>({});
   const [cashGap, setCashGap] = useState(false);
-  const step = res ? 2 : 1;
+  const [now, setNow] = useState(() => Date.now());
+  const slots = useRef({ running: 0, waiting: [] as (() => void)[] });
+  const alive = useRef(new Set<string>());
+  const base = `/api/carteras/${portfolioId}/importar`;
+
+  const patch = useCallback((key: string, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.key === key ? { ...i, ...p } : i))), []);
+
+  /** Lee un archivo: prepara → (caché) → sube → lee. Cada archivo va por su cuenta. */
+  const run = useCallback(async (key: string, original: File, force = false) => {
+    const s = slots.current;
+    if (s.running >= PARALLEL) await new Promise<void>((r) => s.waiting.push(r));
+    s.running++;
+    try {
+      if (!alive.current.has(key)) return;
+      patch(key, { status: "preparing", error: undefined, startedAt: Date.now() });
+      const { file, hash } = await prepareFile(original);
+      const meta = { name: original.name, type: file.type || null, hash, ...(force ? { force: true } : {}) };
+      const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+      // 1) ¿Ya se leyó este mismo archivo? Si sí, vuelve al instante.
+      let out = await api<DocSummary | { need: true; uploadPath: string }>(`${base}/archivo`, json(meta));
+      if ("need" in out) {
+        if (!alive.current.has(key)) return;
+        // 2) Se sube al almacenamiento privado y el servidor lo lee desde ahí.
+        patch(key, { status: "uploading" });
+        const up = await createClient().storage.from("documents").upload(out.uploadPath, file, { contentType: file.type || "application/octet-stream", upsert: true })
+          .catch((e: Error) => ({ error: e }));
+        if (!alive.current.has(key)) return;
+        patch(key, { status: "reading", startedAt: Date.now() });
+        if (!up.error) {
+          out = await api<DocSummary>(`${base}/archivo`, json({ ...meta, path: out.uploadPath }));
+        } else if (file.size <= DIRECT_LIMIT) {
+          // Plan B: el archivo viaja en el mismo pedido.
+          const fd = new FormData();
+          fd.set("file", file, original.name);
+          if (hash) fd.set("hash", hash);
+          if (force) fd.set("force", "1");
+          out = await api<DocSummary>(`${base}/archivo`, { method: "POST", body: fd });
+        } else {
+          throw new ApiError("No se pudo subir el archivo. Revisá la conexión y tocá Reintentar.", 0);
+        }
+      }
+      if (!alive.current.has(key)) return;
+      const doc = out as DocSummary;
+      patch(key, doc.failed || doc.kind === "unknown" ? { status: "error", doc, error: doc.failed ?? doc.warnings[0] ?? "No se pudo reconocer el contenido." } : { status: "done", doc });
+    } catch (e) {
+      if (!alive.current.has(key)) return;
+      if (e instanceof ApiError && e.session) setSessionLost(true);
+      patch(key, { status: "error", error: e instanceof PrepareError || e instanceof ApiError ? e.message : "No se pudo leer el archivo. Tocá Reintentar." });
+    } finally {
+      s.running--;
+      s.waiting.shift()?.();
+    }
+  }, [base, patch]);
 
   function add(list: FileList | null) {
-    if (!list) return;
-    setFiles((cur) => [...cur, ...Array.from(list)].slice(0, 10));
-    setRes(null);
+    if (!list?.length) return;
+    setNotice(null); setError(null);
+    const incoming = Array.from(list);
+    const known = new Set(items.map((i) => `${i.original.name}|${i.original.size}`));
+    const fresh = incoming.filter((f) => !known.has(`${f.name}|${f.size}`));
+    const room = MAX_FILES - items.length;
+    const notes: string[] = [];
+    if (fresh.length < incoming.length) notes.push("Algún archivo ya estaba en la lista y no se agregó de nuevo.");
+    if (fresh.length > room) notes.push(`Se pueden cargar hasta ${MAX_FILES} archivos por vez: quedaron afuera ${fresh.length - room}.`);
+    if (notes.length) setNotice(notes.join(" "));
+    const next = fresh.slice(0, Math.max(0, room)).map((f) => ({ key: crypto.randomUUID(), original: f, name: f.name, ai: usesAi(f), status: "preparing" as Status, startedAt: Date.now() }));
+    if (!next.length) return;
+    next.forEach((i) => alive.current.add(i.key));
+    setItems((cur) => [...cur, ...next]);
+    next.forEach((i) => void run(i.key, i.original));
   }
 
-  async function analyze() {
-    setBusy("analyzing"); setError(null);
-    const fd = new FormData();
-    files.forEach((f) => fd.append("files", f));
-    try {
-      const r = await fetch(`/api/carteras/${portfolioId}/importar`, { method: "POST", body: fd });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error);
-      setRes(j);
-      setAsOf(j.batch.asOf ?? "");
-      setSplits(Object.fromEntries((j.reconciliation.issues as Issue[]).filter((i) => i.kind === "split" || i.kind === "reverse_split").map((i) => [(i as { symbol: string }).symbol, true])));
-    } catch (e) {
-      setError((e as Error).message || "No se pudieron leer los archivos.");
-    }
-    setBusy(null);
-  }
+  const retry = (i: Item, force = false) => { setError(null); patch(i.key, { status: "preparing", error: undefined, doc: undefined }); void run(i.key, i.original, force); };
+  const remove = (key: string) => { alive.current.delete(key); setItems((cur) => cur.filter((i) => i.key !== key)); };
+  const restart = () => { alive.current.clear(); setItems([]); setRes(null); setError(null); setNotice(null); };
+
+  const pending = items.filter((i) => i.status !== "done" && i.status !== "error").length;
+  const failedItems = items.filter((i) => i.status === "error");
+  const doneIds = useMemo(() => items.filter((i) => i.status === "done" && i.doc).map((i) => i.doc!.id), [items]);
+  const idsKey = doneIds.join(",");
+
+  // Reloj para mostrar cuánto lleva cada lectura.
+  useEffect(() => {
+    if (!pending) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [pending]);
+
+  // Cuando terminan de leerse todos, se combinan y se comparan con la cartera.
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (pending || !idsKey) return;
+    let stale = false;
+    (async () => {
+      setCombining(true); setError(null);
+      try {
+        const j = await api<Analysis>(`${base}/combinar`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ documentIds: idsKey.split(",") }) });
+        if (stale) return;
+        setRes(j);
+        setAsOf(j.batch.asOf ?? "");
+        setSplits(Object.fromEntries((j.reconciliation.issues as Issue[]).filter((i) => i.kind === "split" || i.kind === "reverse_split").map((i) => [(i as { symbol: string }).symbol, true])));
+        setCashGap(false);
+      } catch (e) {
+        if (stale) return;
+        if (e instanceof ApiError && e.session) setSessionLost(true);
+        setRes(null);
+        setError((e as Error).message || "No se pudieron combinar los archivos.");
+      } finally {
+        if (!stale) setCombining(false);
+      }
+    })();
+    return () => { stale = true; };
+  }, [idsKey, pending, base, attempt]);
 
   async function save() {
-    if (!res) return;
-    setBusy("saving"); setError(null);
+    if (!res || saving) return;
+    setSaving(true); setError(null);
     try {
-      const r = await fetch(`/api/carteras/${portfolioId}/importar/confirmar`, {
+      await api(`${base}/confirmar`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          documentIds: res.documents.map((d) => d.id).filter(Boolean),
-          kinds: res.documents.filter((d) => d.kind !== "unknown").map((d) => d.kind),
+          documentIds: res.documents.map((d) => d.id),
+          kinds: res.documents.map((d) => d.kind),
           batch: { ...res.batch, asOf: asOf || res.batch.asOf },
           history: res.history,
           decisions: { acceptSplits: Object.entries(splits).filter(([, v]) => v).map(([k]) => k), recordCashGap: cashGap },
         }),
       });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error);
       router.push(`/carteras/${portfolioId}`);
       router.refresh();
     } catch (e) {
-      setError((e as Error).message);
-      setBusy(null);
+      if (e instanceof ApiError && e.session) setSessionLost(true);
+      setError((e as Error).message || "No se pudo guardar. Probá de nuevo.");
+      setSaving(false);
     }
   }
 
-  const b = res?.batch;
-  const issues = res?.reconciliation.issues ?? [];
+  const ready = res && !pending && !combining && idsKey ? res : null;
+  const b = ready?.batch;
+  const issues = ready?.reconciliation.issues ?? [];
+  const today = new Date().toISOString().slice(0, 10);
   const needsDate = Boolean(b && b.holdings.length && !asOf);
-  const nothing = res && !b?.holdings.length && !res.reconciliation.newTransactions.length && !res.history.length;
+  const futureDate = Boolean(asOf && asOf > today);
+  const nothing = ready && !b?.holdings.length && !ready.reconciliation.newTransactions.length && !ready.history.length;
+  const positions = b?.holdings.filter((h) => h.assetType !== "cash") ?? [];
+  // Aviso si el valor cambia mucho respecto del último corte sin aportes o retiros que lo expliquen.
+  const flows = ready?.reconciliation.newTransactions.filter((t) => t.type === "deposit" || t.type === "withdrawal").reduce((s, t) => s + (t.amount ?? 0), 0) ?? 0;
+  const jump = ready?.total != null && ready.previous && ready.previous.total > 0 ? (ready.total - flows) / ready.previous.total - 1 : null;
+  const step = ready ? 2 : 1;
+  const secs = (i: Item) => Math.max(0, Math.round((now - i.startedAt) / 1000));
 
   return (
     <>
@@ -83,62 +198,84 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
         <li>3. Confirmar</li>
       </ol>
 
-      {!res && (
-        <>
-          <label className={`dropzone${drag ? " drag" : ""}`} htmlFor="archivos"
-            onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); }}>
-            <span style={{ color: "var(--accent)" }}><Upload size={30} /></span>
-            <span className="strong">Subí lo que te da tu broker o banco</span>
-            <span className="small muted" style={{ lineHeight: 1.45 }}>
-              Excel o CSV{aiEnabled ? ", PDF o una foto del resumen" : ""}. Tenencias, movimientos o resultados: la app detecta qué es cada archivo.
-            </span>
-            <input ref={input} id="archivos" type="file" multiple hidden onChange={(e) => add(e.target.files)}
-              accept={aiEnabled ? ".xlsx,.xlsm,.csv,.tsv,.pdf,.png,.jpg,.jpeg,.webp,.json,.txt" : ".xlsx,.xlsm,.csv,.tsv,.json"} />
-          </label>
-          {!aiEnabled && <p className="xs muted" style={{ margin: 0 }}>La lectura de PDF e imágenes se activa cuando se configura la clave de IA.</p>}
-          {files.length > 0 && (
-            <div className="stack-sm" style={{ gap: 8 }}>
-              {files.map((f, i) => (
-                <div key={i} className="card file-row" style={{ padding: 12 }}>
-                  <span className="file-badge">{f.name.split(".").pop()?.toUpperCase().slice(0, 4)}</span>
-                  <span className="small strong ellipsis" style={{ flex: 1 }}>{f.name}</span>
-                  <button type="button" className="link-btn" onClick={() => setFiles(files.filter((_, j) => j !== i))}>Quitar</button>
-                </div>
-              ))}
-            </div>
-          )}
-          <button className="btn primary block" disabled={!files.length || busy != null} onClick={analyze}>
-            {busy === "analyzing" ? <><span className="spinner" aria-hidden="true" /> Leyendo archivos…</> : "Leer archivos"}
-          </button>
-        </>
+      {sessionLost && (
+        <div className="error stack-sm" role="alert">
+          <span>Tu sesión venció. Ingresá de nuevo y volvé a elegir los archivos: los que ya se leyeron cargan al instante.</span>
+          <button type="button" className="btn" onClick={goToLogin}>Ingresar de nuevo</button>
+        </div>
       )}
 
-      {res && b && (
-        <>
-          <div className="stack-sm" style={{ gap: 8 }}>
-            {res.documents.map((d, i) => (
-              <div key={i} className="card file-row" style={{ padding: 12, alignItems: "flex-start" }}>
-                <span className="file-badge">{d.fileName.split(".").pop()?.toUpperCase().slice(0, 4)}</span>
-                <div className="stack-sm ellipsis" style={{ flex: 1, gap: 2 }}>
-                  <span className="small strong ellipsis">{d.fileName}</span>
-                  <span className="xs muted">
-                    {d.kind === "unknown" ? "No se pudo leer" : `${DOCUMENT_KIND_LABEL[d.kind]}${d.asOf ? ` al ${date(d.asOf)}` : ""} · ${d.holdings ? `${d.holdings} posiciones` : `${d.transactions} movimientos`}${d.method === "ai" ? " · leído con IA" : ""}`}
-                  </span>
-                  {d.warnings.slice(0, 1).map((w, j) => <span key={j} className="xs" style={{ color: "#b45309", whiteSpace: "normal" }}>{w}</span>)}
-                  {d.warnings.length > 1 && (
-                    <details className="xs" style={{ color: "#b45309", whiteSpace: "normal" }}>
-                      <summary style={{ cursor: "pointer" }}>Ver {d.warnings.length - 1} nota{d.warnings.length > 2 ? "s" : ""} más</summary>
-                      <ul style={{ margin: "6px 0 0", paddingLeft: 16, display: "flex", flexDirection: "column", gap: 4 }}>
-                        {d.warnings.slice(1).map((w, j) => <li key={j}>{w}</li>)}
-                      </ul>
-                    </details>
+      <label className={`dropzone${drag ? " drag" : ""}${items.length ? " compact" : ""}`} htmlFor="archivos" aria-disabled={saving}
+        onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); if (!saving) add(e.dataTransfer.files); }}>
+        <span style={{ color: "var(--accent)" }}><Upload size={items.length ? 22 : 30} /></span>
+        {items.length ? <span className="strong small">Agregar más archivos</span> : (
+          <>
+            <span className="strong">Subí lo que te da tu broker o banco</span>
+            <span className="small muted" style={{ lineHeight: 1.45 }}>
+              Excel o CSV{aiEnabled ? ", PDF, o una foto o captura del resumen" : ""}. Elegí todos juntos: la app detecta qué es cada uno y empieza a leerlos enseguida.
+            </span>
+          </>
+        )}
+        <input id="archivos" type="file" multiple hidden disabled={saving} accept={aiEnabled ? ACCEPT_AI : ACCEPT}
+          onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+      </label>
+      {!aiEnabled && <p className="xs muted" style={{ margin: 0 }}>La lectura de PDF e imágenes se activa cuando se configura la clave de IA.</p>}
+      {notice && <div className="notice small" role="status">{notice}</div>}
+
+      {items.length > 0 && (
+        <div className="stack-sm" style={{ gap: 8 }} aria-live="polite">
+          {items.map((i) => {
+            const d = i.doc;
+            const working = i.status !== "done" && i.status !== "error";
+            return (
+              <div key={i.key} className="card file-row" style={{ padding: 12, alignItems: "flex-start" }}>
+                <span className="file-badge">{i.name.split(".").pop()?.toUpperCase().slice(0, 4)}</span>
+                <div className="stack-sm" style={{ flex: 1, gap: 3, minWidth: 0 }}>
+                  <span className="small strong ellipsis">{i.name}</span>
+                  {working && (
+                    <span className="xs muted">
+                      {i.status === "preparing" ? "Preparando…" : i.status === "uploading" ? "Subiendo…"
+                        : i.ai ? `Leyendo con IA… ${secs(i)} s${secs(i) > 8 ? " (puede tardar hasta un minuto)" : ""}` : `Leyendo… ${secs(i) > 3 ? `${secs(i)} s` : ""}`}
+                    </span>
                   )}
+                  {i.status === "done" && d && (
+                    <span className="xs muted">
+                      {DOCUMENT_KIND_LABEL[d.kind]}{d.asOf ? ` al ${date(d.asOf)}` : ""} · {[d.holdings ? `${d.holdings} posiciones` : null, d.transactions ? `${d.transactions} movimientos` : null].filter(Boolean).join(" · ") || "sin datos nuevos"}
+                      {d.method === "ai" ? " · leído con IA" : ""}{d.cached ? " · ya leído antes" : ""}
+                    </span>
+                  )}
+                  {i.status === "error" && <span className="xs" style={{ color: "var(--neg)", whiteSpace: "normal", lineHeight: 1.45 }}>{i.error}</span>}
+                  {i.status === "done" && d && <Warnings list={(ready?.documents.find((x) => x.id === d.id) ?? d).warnings} />}
+                  <div style={{ display: "flex", gap: 14 }}>
+                    {i.status === "error" && !sessionLost && <button type="button" className="link-btn" style={{ padding: 0 }} onClick={() => retry(i)}>Reintentar</button>}
+                    {i.status === "done" && d?.method === "ai" && !saving && <button type="button" className="link-btn" style={{ padding: 0, color: "var(--muted)" }} onClick={() => retry(i, true)}>Leer de nuevo</button>}
+                    {!saving && <button type="button" className="link-btn" style={{ padding: 0, color: "var(--muted)" }} onClick={() => remove(i.key)}>Quitar</button>}
+                  </div>
                 </div>
-                <span style={{ color: d.kind === "unknown" ? "var(--neg)" : "var(--pos)" }}>{d.kind === "unknown" ? <Alert size={20} /> : <Check size={20} />}</span>
+                <span style={{ flex: "none", color: i.status === "error" ? "var(--neg)" : "var(--pos)" }}>
+                  {working ? <span className="spinner" aria-label="Leyendo" /> : i.status === "error" ? <Alert size={20} /> : <Check size={20} />}
+                </span>
               </div>
-            ))}
-          </div>
+            );
+          })}
+        </div>
+      )}
+
+      {items.length > 0 && pending > 0 && <p className="xs muted" style={{ margin: 0, textAlign: "center" }}>Leyendo {pending} archivo{pending === 1 ? "" : "s"}… Podés seguir agregando.</p>}
+      {!pending && combining && <div className="card small muted" style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="spinner" aria-hidden="true" /> Comparando con lo que ya hay en tu cartera…</div>}
+      {!pending && !combining && items.length > 0 && !doneIds.length && (
+        <div className="error">Ningún archivo se pudo leer. Mirá el motivo en cada uno, o probá con el reporte de tenencias o de movimientos tal como lo descarga tu broker.</div>
+      )}
+      {!ready && !pending && !combining && error && doneIds.length > 0 && (
+        <div className="error stack-sm"><span>{error}</span>{!sessionLost && <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Reintentar</button>}</div>
+      )}
+
+      {ready && b && (
+        <>
+          {failedItems.length > 0 && (
+            <div className="notice small">{failedItems.length === 1 ? "Un archivo no se pudo leer" : `${failedItems.length} archivos no se pudieron leer`}: podés confirmar con el resto o reintentarlo arriba.</div>
+          )}
 
           <section className="card stack">
             <h2 className="h2">Lo que encontramos</h2>
@@ -146,16 +283,23 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
               <Line k="Plataforma" v={b.platform ?? "No identificada"} />
               <div className="row" style={{ padding: "9px 0", borderBottom: "1px solid var(--line-soft)", alignItems: "center" }}>
                 <label htmlFor="asof" className="muted">Fecha del corte</label>
-                {b.holdings.length ? <input id="asof" type="date" className="input" style={{ width: "auto", height: 38 }} value={asOf} onChange={(e) => setAsOf(e.target.value)} /> : <span className="strong">Sin tenencias</span>}
+                {b.holdings.length ? <input id="asof" type="date" className="input" style={{ width: "auto", height: 38 }} max={today} value={asOf} onChange={(e) => setAsOf(e.target.value)} /> : <span className="strong">Sin tenencias</span>}
               </div>
-              <Line k="Moneda" v={b.currency} />
-              {b.holdings.length > 0 && <Line k="Posiciones" v={`${b.holdings.filter((h) => h.assetType !== "cash").length}`} />}
+              {ready.total != null && <Line k="Valor total" v={money(ready.total, currency)} />}
+              {positions.length > 0 && <Line k="Posiciones" v={`${positions.length}`} />}
               {b.cash != null && <Line k="Liquidez" v={money(b.cash, currency)} />}
-              <Line k="Movimientos nuevos" v={res.reconciliation.newTransactions.length ? `${res.reconciliation.newTransactions.length}` : "Ninguno"} />
-              {res.reconciliation.duplicates > 0 && <Line k="Ya cargados antes" v={`${res.reconciliation.duplicates} (se ignoran)`} />}
-              {res.history.length > 0 && <Line k="Cortes históricos" v={`${res.history.length}`} />}
+              <Line k="Movimientos nuevos" v={ready.reconciliation.newTransactions.length ? `${ready.reconciliation.newTransactions.length}` : "Ninguno"} />
+              {ready.reconciliation.duplicates > 0 && <Line k="Ya cargados antes" v={`${ready.reconciliation.duplicates} (se ignoran)`} />}
+              {ready.history.length > 0 && <Line k="Cortes históricos" v={`${ready.history.length}`} />}
             </div>
           </section>
+
+          {jump != null && Math.abs(jump) > 0.4 && ready.previous && (
+            <section className="notice" style={{ display: "flex", gap: 10 }}>
+              <span style={{ color: "#b45309", flex: "none" }}><Alert size={20} /></span>
+              <span>El valor pasa de {money(ready.previous.total, currency)} (corte del {date(ready.previous.asOf)}) a {money(ready.total, currency)} ({pct(jump)}). Si no hubo un movimiento grande, revisá que los archivos sean de esta cartera antes de confirmar.</span>
+            </section>
+          )}
 
           {issues.map((i, k) => (
             <section key={k} className="notice stack-sm" style={{ gap: 10 }}>
@@ -174,29 +318,62 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
             </section>
           ))}
 
-          {res.reconciliation.newTransactions.length > 0 && (
+          {positions.length > 0 && (
             <details className="card">
-              <summary className="small strong" style={{ cursor: "pointer" }}>Ver movimientos nuevos ({res.reconciliation.newTransactions.length})</summary>
-              <div className="stack-sm" style={{ marginTop: 10 }}>
-                {res.reconciliation.newTransactions.slice(0, 200).map((t, k) => (
-                  <div key={k} className="row xs"><span className="ellipsis">{date(t.date)} · {t.symbol ?? ""} {t.description ?? t.type}</span><span className="num">{money(t.amount, currency, 2)}</span></div>
+              <summary className="small strong" style={{ cursor: "pointer" }}>Ver posiciones ({positions.length})</summary>
+              <div className="stack-sm" style={{ marginTop: 10, gap: 0 }}>
+                {[...positions].sort((x, y) => (y.marketValue ?? 0) - (x.marketValue ?? 0)).map((h) => (
+                  <div key={h.symbol} className="row xs" style={{ padding: "6px 0", borderBottom: "1px solid var(--line-soft)" }}>
+                    <span className="ellipsis"><b>{h.symbol}</b> <span className="muted">{qty(h.quantity)}{h.price != null ? ` × ${price(h.price, currency)}` : ""}</span></span>
+                    <span className="num strong" style={{ flex: "none" }}>{h.marketValue != null ? money(h.marketValue, currency) : h.price != null ? money(h.price * h.quantity, currency) : "sin precio"}</span>
+                  </div>
                 ))}
               </div>
             </details>
           )}
 
-          {error && <div className="error">{error}</div>}
-          {nothing ? (
-            <div className="error">No hay nada nuevo para guardar en estos archivos.</div>
-          ) : (
-            <button className="btn primary block" disabled={busy != null || needsDate} onClick={save}>{busy === "saving" ? "Guardando…" : "Confirmar y actualizar cartera"}</button>
+          {ready.reconciliation.newTransactions.length > 0 && (
+            <details className="card">
+              <summary className="small strong" style={{ cursor: "pointer" }}>Ver movimientos nuevos ({ready.reconciliation.newTransactions.length})</summary>
+              <div className="stack-sm" style={{ marginTop: 10 }}>
+                {ready.reconciliation.newTransactions.slice(0, 300).map((t, k) => (
+                  <div key={k} className="row xs"><span className="ellipsis">{date(t.date)} · {t.symbol ?? ""} {t.description ?? t.type}</span><span className="num" style={{ flex: "none" }}>{money(t.amount, currency, 2)}</span></div>
+                ))}
+              </div>
+            </details>
           )}
-          {needsDate && <span className="xs muted" style={{ textAlign: "center" }}>Indicá la fecha del corte para poder guardarlo.</span>}
-          {b.holdings.length > 0 && asOf && <span className="xs muted" style={{ textAlign: "center" }}>Se guarda como corte del {date(asOf)} en el historial.</span>}
-          <button type="button" className="link-btn" style={{ alignSelf: "center" }} onClick={() => { setRes(null); setFiles([]); }}>Empezar de nuevo</button>
+
+          {error && <div className="error" role="alert">{error}</div>}
+          {nothing ? (
+            <div className="error">No hay nada nuevo para guardar en estos archivos: todo esto ya estaba cargado.</div>
+          ) : (
+            <button className="btn primary block" disabled={saving || needsDate || futureDate || sessionLost} onClick={save}>
+              {saving ? <><span className="spinner" aria-hidden="true" /> Guardando…</> : "Confirmar y actualizar cartera"}
+            </button>
+          )}
+          {needsDate && <span className="xs" style={{ textAlign: "center", color: "var(--neg)" }}>Indicá la fecha del corte (el día al que corresponden las tenencias) para poder guardarlo.</span>}
+          {futureDate && <span className="xs" style={{ textAlign: "center", color: "var(--neg)" }}>La fecha del corte no puede ser futura.</span>}
+          {b.holdings.length > 0 && asOf && !futureDate && <span className="xs muted" style={{ textAlign: "center" }}>Se guarda como corte del {date(asOf)}. Si algo falla, no se cambia nada.</span>}
         </>
       )}
-      {!res && error && <div className="error">{error}</div>}
+      {items.length > 0 && !saving && <button type="button" className="link-btn" style={{ alignSelf: "center" }} onClick={restart}>Empezar de nuevo</button>}
+    </>
+  );
+}
+
+function Warnings({ list }: { list: string[] }) {
+  if (!list.length) return null;
+  return (
+    <>
+      <span className="xs" style={{ color: "#b45309", whiteSpace: "normal", lineHeight: 1.45 }}>{list[0]}</span>
+      {list.length > 1 && (
+        <details className="xs" style={{ color: "#b45309", whiteSpace: "normal" }}>
+          <summary style={{ cursor: "pointer" }}>Ver {list.length - 1} nota{list.length > 2 ? "s" : ""} más</summary>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 16, display: "flex", flexDirection: "column", gap: 4 }}>
+            {list.slice(1).map((w, j) => <li key={j}>{w}</li>)}
+          </ul>
+        </details>
+      )}
     </>
   );
 }

@@ -13,7 +13,8 @@ export type FormState = { error?: string; ok?: boolean } | undefined;
 
 export async function signOut() {
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  // Solo este dispositivo: por defecto Supabase cierra la sesión en TODOS (celular, compu…).
+  await supabase.auth.signOut({ scope: "local" });
   redirect("/login");
 }
 

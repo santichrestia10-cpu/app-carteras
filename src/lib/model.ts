@@ -116,6 +116,8 @@ export interface ParsedDocument {
   data: CanonicalImport;
   /** Avisos para mostrar al usuario antes de confirmar. */
   warnings: string[];
+  /** Si no se pudo leer: el motivo y qué hacer, para mostrarle al usuario. */
+  failed?: string;
   /** Solo en archivos de migración: cortes históricos. */
   history?: HistoryPoint[];
 }

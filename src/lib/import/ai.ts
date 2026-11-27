@@ -5,7 +5,8 @@
  * llega estructurada. Solo corre en el servidor.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { ASSET_TYPES, CanonicalImportSchema, TX_TYPES, type CanonicalImport, type DocumentKind } from "../model";
+import { ASSET_TYPES, TX_TYPES, type AssetType, type CanonicalImport, type DocumentKind, type Holding, type Transaction, type TxType } from "../model";
+import { parseDate, parseNumber } from "./normalize";
 
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 
@@ -87,63 +88,213 @@ Respondé con el objeto JSON pedido.`;
 
 export interface AiInput {
   fileName: string;
-  /** PDF o imagen en base64, o texto ya extraído de una planilla. */
+  /** PDF o imagen en base64, o texto ya extraído de una planilla o PDF. */
   pdfBase64?: string;
   image?: { base64: string; mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif" };
   text?: string;
+  /** Partes de un texto largo ya cortadas (cada una se lee por separado y en paralelo). */
+  chunks?: string[];
 }
+
+export interface AiResult { kind: DocumentKind; data: CanonicalImport; warnings: string[] }
+
+/** Error de lectura con un mensaje pensado para mostrarle al usuario. */
+export class ReadError extends Error {}
 
 export function aiAvailable(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY);
 }
 
-export async function extractWithAi(input: AiInput): Promise<{ kind: DocumentKind; data: CanonicalImport; warnings: string[] }> {
-  if (!aiAvailable()) throw new Error("Falta configurar ANTHROPIC_API_KEY para leer este tipo de documento.");
-  const client = new Anthropic();
+/** Traduce un error de la API de IA a algo que el usuario pueda entender y resolver. */
+export function aiErrorMessage(e: unknown): string {
+  if (e instanceof ReadError) return e.message;
+  const err = e as { status?: number; message?: string; name?: string };
+  const msg = (err.message ?? "").toLowerCase();
+  if (msg.includes("credit balance") || msg.includes("billing")) return "Se agotó el crédito de la lectura con IA. Mientras tanto, subí el archivo en Excel o CSV.";
+  if (err.status === 401 || err.status === 403) return "La lectura con IA no está bien configurada. Mientras tanto, subí el archivo en Excel o CSV.";
+  if (msg.includes("password")) return "El PDF está protegido con contraseña. Guardalo sin contraseña (Imprimir → Guardar como PDF) o subí una captura.";
+  if (err.status === 413 || msg.includes("too large") || msg.includes("exceeds") || msg.includes("maximum of") || msg.includes("too long")) return "El archivo es demasiado grande para leerlo de una vez. Subilo por partes (por ejemplo, por año) o en Excel.";
+  if (err.status === 429 || err.status === 529 || (err.status ?? 0) >= 500) return "El servicio de lectura está saturado en este momento. Probá de nuevo en un minuto.";
+  if (err.name?.includes("Timeout") || msg.includes("timeout") || msg.includes("timed out")) return "La lectura tardó demasiado. Probá de nuevo; si es un documento largo, subilo por partes.";
+  if (msg.includes("could not process") || msg.includes("invalid") && msg.includes("image")) return "No se pudo abrir la imagen. Probá con una captura de pantalla (PNG o JPG).";
+  return "No se pudo leer el documento con IA. Probá de nuevo o subilo en Excel o CSV.";
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
+  return out;
+}
+
+/**
+ * Parte el texto en trozos de un tamaño aproximado. Si las filas tienen fecha
+ * (movimientos), corta solo antes de una fila nueva, así ninguna queda partida.
+ * `header` repite las primeras líneas (encabezados) al comienzo de cada trozo.
+ */
+export function chunkText(text: string, maxChars: number, header = 0): string[] {
+  const lines = text.split(/\r?\n/);
+  const startsRow = (l: string) => /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b/.test(l);
+  const dated = lines.filter(startsRow).length >= Math.max(2, lines.length * 0.15);
+  const head = lines.slice(0, header);
+  const out: string[] = [];
+  let cur: string[] = [];
+  let len = 0;
+  for (const l of lines) {
+    if (len > 0 && ((len > maxChars && (dated ? startsRow(l) : true)) || len > maxChars * 2.5)) {
+      out.push(cur.join("\n"));
+      cur = [...head];
+      len = head.join("\n").length;
+    }
+    cur.push(l);
+    len += l.length + 1;
+  }
+  if (cur.length > (out.length ? head.length : 0)) out.push(cur.join("\n"));
+  return out;
+}
+
+const CHUNK = 6500;
+
+export async function extractWithAi(input: AiInput): Promise<AiResult> {
+  if (!aiAvailable()) throw new ReadError("La lectura con IA no está configurada: subí el archivo en Excel o CSV.");
+  const chunks = input.chunks ?? (input.text && input.text.length > CHUNK * 1.6 ? chunkText(input.text, CHUNK) : null);
+  try {
+    if (chunks && chunks.length > 1) {
+      if (chunks.length > 40) throw new ReadError("El documento es demasiado largo para leerlo de una vez. Subilo por partes (por ejemplo, por año).");
+      const parts = await mapLimit(chunks, 5, (text, i) => readOne({ fileName: `${input.fileName} (parte ${i + 1} de ${chunks.length})`, text }, true));
+      return combineParts(parts);
+    }
+    return await readOne(chunks ? { fileName: input.fileName, text: chunks[0] } : input, true);
+  } catch (e) {
+    throw e instanceof ReadError ? e : new ReadError(aiErrorMessage(e));
+  }
+}
+
+/** Une las partes leídas de un mismo documento. */
+export function combineParts(parts: AiResult[]): AiResult {
+  const data: CanonicalImport = { platform: null, accountName: null, currency: "USD", asOf: null, holdings: [], transactions: [], cash: null, fx: null };
+  const seen = new Set<string>();
+  for (const p of parts) {
+    for (const h of p.data.holdings) { if (!seen.has(h.symbol)) { seen.add(h.symbol); data.holdings.push(h); } }
+    data.transactions.push(...p.data.transactions);
+    data.platform ??= p.data.platform ?? null;
+    data.accountName ??= p.data.accountName ?? null;
+    if (p.data.asOf && (!data.asOf || p.data.asOf > data.asOf)) data.asOf = p.data.asOf;
+  }
+  data.currency = parts.find((p) => p.data.holdings.length || p.data.transactions.length)?.data.currency ?? parts[0]?.data.currency ?? "USD";
+  const cashHoldings = data.holdings.filter((h) => h.assetType === "cash");
+  data.cash = cashHoldings.length ? cashHoldings.reduce((s, h) => s + (h.marketValue ?? h.quantity), 0) : parts.map((p) => p.data.cash).find((c) => c != null) ?? null;
+  const kinds = parts.map((p) => p.kind);
+  const kind: DocumentKind = data.holdings.some((h) => h.assetType !== "cash") ? (kinds.includes("gains") && !kinds.includes("holdings") ? "gains" : "holdings")
+    : data.transactions.length ? "transactions" : kinds.find((k) => k !== "unknown") ?? "unknown";
+  return { kind, data, warnings: [...new Set(parts.flatMap((p) => p.warnings))] };
+}
+
+async function readOne(input: AiInput, canSplit: boolean): Promise<AiResult> {
+  const client = new Anthropic({ maxRetries: 3, timeout: 100_000 });
   const content: Anthropic.ContentBlockParam[] = [];
   if (input.pdfBase64) content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: input.pdfBase64 } });
   if (input.image) content.push({ type: "image", source: { type: "base64", media_type: input.image.mediaType, data: input.image.base64 } });
   content.push({ type: "text", text: `${INSTRUCTIONS}\n\nArchivo: ${input.fileName}${input.text ? `\n\nContenido:\n${input.text}` : ""}` });
-
-  // Salida estructurada con el esquema canónico (no todos los modelos aceptan
-  // forzar una herramienta). Si el modelo no soporta el formato, se pide JSON plano.
   const schema = strictSchema(TOOL.input_schema);
-  let raw: Record<string, unknown> & { kind?: DocumentKind; warnings?: string[] };
-  try {
-    const res = await client.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      output_config: { format: { type: "json_schema", schema } },
-      messages: [{ role: "user", content }],
-    });
-    if (res.stop_reason === "max_tokens") throw new Error("El documento es demasiado largo para leerlo de una vez: subilo por partes (por ejemplo, por año).");
-    raw = parseJsonText(res.content);
-  } catch (e) {
-    // Si el esquema o el formato no se aceptan (error 400), se reintenta pidiendo JSON plano.
-    const status = (e as { status?: number }).status;
-    if (status !== 400) throw e;
-    const res = await client.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      messages: [{ role: "user", content: [...content, { type: "text", text: `Respondé SOLO con un objeto JSON que cumpla este esquema, sin texto alrededor:\n${JSON.stringify(TOOL.input_schema)}` }] }],
-    });
-    raw = parseJsonText(res.content);
+
+  const structured = () => client.messages.create({
+    model: MODEL, max_tokens: 16000, output_config: { format: { type: "json_schema", schema } }, messages: [{ role: "user", content }],
+  });
+  const plain = () => client.messages.create({
+    model: MODEL, max_tokens: 16000,
+    messages: [{ role: "user", content: [...content, { type: "text", text: `Respondé SOLO con un objeto JSON que cumpla este esquema, sin texto alrededor:\n${JSON.stringify(TOOL.input_schema)}` }] }],
+  });
+
+  let lastError: unknown = null;
+  // Hasta dos intentos: si la respuesta llega cortada o con un JSON inválido, se vuelve a pedir.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let res: Anthropic.Message;
+    try {
+      res = await structured();
+    } catch (e) {
+      // Si el modelo no acepta el formato estructurado (error 400 por el esquema), se pide JSON plano.
+      const err = e as { status?: number; message?: string };
+      if (err.status !== 400 || /credit|billing|password|too large|exceed|maximum|could not process/i.test(err.message ?? "")) throw e;
+      res = await plain();
+    }
+    if (res.stop_reason === "max_tokens") {
+      // Respuesta cortada por larga: si es texto, se parte en dos y se lee cada mitad.
+      if (input.text && canSplit && input.text.length > 800) {
+        const halves = chunkText(input.text, Math.ceil(input.text.length / 2));
+        if (halves.length > 1) return combineParts(await Promise.all(halves.map((text) => readOne({ fileName: input.fileName, text }, false))));
+      }
+      throw new ReadError("El documento es demasiado largo para leerlo de una vez. Subilo por partes (por ejemplo, por año) o en Excel.");
+    }
+    try {
+      return sanitize(parseJsonText(res.content));
+    } catch (e) {
+      lastError = e;
+    }
   }
-  const parsed = CanonicalImportSchema.safeParse(raw);
-  if (!parsed.success) throw new Error("La IA devolvió datos con un formato inválido: " + parsed.error.issues[0]?.message);
-  return {
-    kind: raw.kind ?? "unknown",
-    data: parsed.data,
-    warnings: ["Leído con IA: revisá los números antes de confirmar.", ...(raw.warnings ?? [])],
-  };
+  throw lastError instanceof ReadError ? lastError : new ReadError("La lectura con IA devolvió una respuesta que no se pudo interpretar. Probá de nuevo.");
 }
 
-function parseJsonText(blocks: Anthropic.ContentBlock[]): Record<string, unknown> & { kind?: DocumentKind; warnings?: string[] } {
+function parseJsonText(blocks: Anthropic.ContentBlock[]): Record<string, unknown> {
   const text = blocks.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("");
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
-  if (start < 0 || end < start) throw new Error("La IA no devolvió datos estructurados.");
+  if (start < 0 || end < start) throw new Error("sin JSON");
   return JSON.parse(text.slice(start, end + 1));
+}
+
+const numOf = (v: unknown): number | null => (typeof v === "number" ? (Number.isFinite(v) ? v : null) : typeof v === "string" ? parseNumber(v) : null);
+const strOf = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+const dateOf = (v: unknown): string | null => (typeof v === "string" ? (/^\d{4}-\d{2}-\d{2}$/.test(v) ? (Number.isNaN(Date.parse(v)) ? null : v) : parseDate(v, "dmy")) : null);
+
+/**
+ * Limpia lo que devolvió la IA elemento por elemento: un dato suelto mal formado
+ * (una fecha rara, un número como texto) se corrige o se descarta, sin tirar todo el documento.
+ */
+export function sanitize(raw: Record<string, unknown>): AiResult {
+  let dropped = 0;
+  const holdings: Holding[] = [];
+  for (const x of (Array.isArray(raw.holdings) ? raw.holdings : []) as Record<string, unknown>[]) {
+    const symbol = strOf(x?.symbol)?.toUpperCase();
+    const quantity = numOf(x?.quantity);
+    if (!symbol || quantity == null) { dropped++; continue; }
+    holdings.push({
+      symbol, name: strOf(x.name), quantity,
+      assetType: (ASSET_TYPES as readonly string[]).includes(x.assetType as string) ? (x.assetType as AssetType) : "other",
+      price: numOf(x.price), marketValue: numOf(x.marketValue), costBasis: numOf(x.costBasis), currency: strOf(x.currency),
+    });
+  }
+  const transactions: Transaction[] = [];
+  for (const x of (Array.isArray(raw.transactions) ? raw.transactions : []) as Record<string, unknown>[]) {
+    const date = dateOf(x?.date);
+    if (!date) { dropped++; continue; }
+    const q = numOf(x.quantity);
+    transactions.push({
+      date, type: (TX_TYPES as readonly string[]).includes(x.type as string) ? (x.type as TxType) : "other",
+      symbol: strOf(x.symbol)?.toUpperCase() ?? null, quantity: q ? Math.abs(q) : null,
+      price: numOf(x.price), fees: numOf(x.fees), amount: numOf(x.amount), currency: strOf(x.currency), description: strOf(x.description)?.slice(0, 300) ?? null,
+    });
+  }
+  const kinds = ["holdings", "transactions", "gains", "statement", "unknown"];
+  let kind = (kinds.includes(raw.kind as string) ? raw.kind : "unknown") as DocumentKind;
+  // Si dijo "desconocido" pero trajo datos, vale lo que trajo.
+  if (kind === "unknown" && holdings.length) kind = "holdings";
+  if (kind === "unknown" && transactions.length) kind = "transactions";
+  const warnings = (Array.isArray(raw.warnings) ? raw.warnings : []).filter((w): w is string => typeof w === "string" && w.trim() !== "").map((w) => w.slice(0, 400));
+  return {
+    kind,
+    data: {
+      platform: strOf(raw.platform), accountName: strOf(raw.accountName), currency: strOf(raw.currency)?.toUpperCase() ?? "USD",
+      asOf: dateOf(raw.asOf), holdings, transactions, cash: numOf(raw.cash), fx: null,
+    },
+    warnings: [
+      "Leído con IA: revisá los números antes de confirmar.",
+      ...(dropped ? [`Se descartaron ${dropped} fila(s) que no se pudieron interpretar.`] : []),
+      ...warnings,
+    ],
+  };
 }
 
 /** Los esquemas de salida estructurada piden additionalProperties: false en cada objeto. */

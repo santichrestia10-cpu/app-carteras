@@ -7,9 +7,9 @@ import "server-only";
  *     movimientos. Las dudas se recalculan acá, no se confía en el navegador.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mergeDocuments, parseDocument, type UploadedFile } from "./import/pipeline";
+import { mergeDocuments, parseDocument, PARSER_VERSION } from "./import/pipeline";
 import { txKey } from "./keys";
-import { CanonicalImportSchema, HistoryPointSchema, type CanonicalImport, type HistoryPoint, type ParsedDocument, type Transaction } from "./model";
+import { CanonicalImportSchema, HistoryPointSchema, type CanonicalImport, type DocumentKind, type HistoryPoint, type ParsedDocument, type Transaction } from "./model";
 import { convertImport, foreignCurrencies } from "./fx";
 import { rateFunction } from "./fxRates";
 import { benchmarkValue, buildState, netContributions, value } from "./portfolio";
@@ -43,33 +43,142 @@ async function previousState(db: SupabaseClient, portfolioId: string): Promise<{
   };
 }
 
-export async function analyze(db: SupabaseClient, userId: string, portfolioId: string, files: UploadedFile[]) {
-  const docs = [];
-  for (const f of files) {
-    const parsed = await parseDocument(f).catch((e: Error) => ({
-      fileName: f.name, kind: "unknown" as const, method: "ai" as const, data: CanonicalImportSchema.parse({}), warnings: [e.message],
-    }));
-    const safeName = f.name.replace(/[^\w.\-]+/g, "_").slice(-120);
-    const path = `${userId}/${portfolioId}/${crypto.randomUUID()}-${safeName}`;
-    const up = await db.storage.from("documents").upload(path, f.buffer, { contentType: f.type || "application/octet-stream" });
-    const { data: row } = await db.from("documents").insert({
-      portfolio_id: portfolioId, file_name: f.name, storage_path: up.error ? null : path, mime: f.type, kind: parsed.kind,
-      method: parsed.method, status: parsed.kind === "unknown" ? "failed" : "parsed", warnings: parsed.warnings,
-    }).select("id").single();
-    docs.push({ ...parsed, id: row?.id as string | undefined });
+const safeName = (name: string) => name.normalize("NFD").replace(/[^\w.\-]+/g, "_").slice(-100) || "archivo";
+
+async function sha256(buffer: ArrayBuffer): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", buffer);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export interface DocSummary {
+  id: string;
+  fileName: string;
+  kind: DocumentKind;
+  method: "tabular" | "ai";
+  warnings: string[];
+  /** Motivo por el que no se pudo leer (y qué hacer). */
+  failed: string | null;
+  holdings: number;
+  transactions: number;
+  asOf: string | null;
+  /** Ya se había leído antes este mismo archivo: no hizo falta leerlo de nuevo. */
+  cached: boolean;
+}
+
+function summarize(id: string, d: ParsedDocument, cached: boolean, extra: string[] = []): DocSummary {
+  return {
+    id, fileName: d.fileName, kind: d.kind, method: d.method, warnings: [...extra, ...d.warnings], failed: d.failed ?? null,
+    holdings: d.data.holdings.filter((h) => h.assetType !== "cash").length, transactions: d.data.transactions.length, asOf: d.data.asOf ?? null, cached,
+  };
+}
+
+type DocRow = { id: string; file_name: string; parsed: ParsedDocument | null; status: string; created_at: string };
+
+/** Busca una lectura ya hecha del mismo archivo (mismo contenido y misma versión de los lectores). */
+async function findCached(db: SupabaseClient, portfolioId: string, hash: string): Promise<DocRow | null> {
+  const { data } = await db.from("documents").select("id, file_name, parsed, status, created_at")
+    .eq("portfolio_id", portfolioId).eq("hash", hash).eq("parser_version", PARSER_VERSION).neq("kind", "unknown").not("parsed", "is", null)
+    .order("created_at", { ascending: false }).limit(1);
+  return (data?.[0] as DocRow | undefined) ?? null;
+}
+
+function fromCache(row: DocRow, name: string): DocSummary {
+  const d = row.parsed!;
+  const f = row.created_at.slice(0, 10).split("-").reverse().join("/");
+  return summarize(row.id, { ...d, fileName: name || d.fileName }, true, row.status === "confirmed" ? [`Ya habías cargado este mismo archivo el ${f}: lo que ya está guardado no se duplica.`] : []);
+}
+
+export interface FileRef {
+  name: string;
+  type?: string | null;
+  /** SHA-256 del contenido, calculado en el navegador (sirve para no volver a leer un archivo ya leído). */
+  hash?: string | null;
+  /** Dónde lo dejó el navegador en el almacenamiento privado. */
+  path?: string | null;
+  /** Contenido, cuando llega directo en el pedido. */
+  buffer?: ArrayBuffer;
+  /** Leerlo de nuevo aunque ya haya una lectura guardada. */
+  force?: boolean;
+}
+
+/**
+ * Lee un archivo de la carga. Tres casos:
+ *  - ya se leyó antes (mismo contenido): devuelve esa lectura al instante;
+ *  - no llegó el contenido todavía: responde dónde subirlo;
+ *  - llegó (directo o por el almacenamiento): lo lee, lo guarda y devuelve el resumen.
+ */
+export async function readFile(db: SupabaseClient, userId: string, portfolioId: string, ref: FileRef): Promise<DocSummary | { need: true; uploadPath: string }> {
+  if (!ref.force && ref.hash && /^[a-f0-9]{64}$/.test(ref.hash)) {
+    const hit = await findCached(db, portfolioId, ref.hash);
+    if (hit) return fromCache(hit, ref.name);
   }
-  const usable = docs.filter((d) => d.kind !== "unknown");
-  await toBaseCurrency(db, portfolioId, usable);
-  const batch = mergeDocuments(usable);
-  const history = usable.flatMap((d) => d.history ?? []);
+  const prefix = `${userId}/${portfolioId}/`;
+  let buffer = ref.buffer;
+  let storagePath: string | null = null;
+  if (!buffer && ref.path) {
+    if (!ref.path.startsWith(prefix) || ref.path.includes("..")) throw new Error("Ubicación del archivo inválida.");
+    const { data, error } = await db.storage.from("documents").download(ref.path);
+    if (error || !data) throw new Error("No se encontró el archivo subido. Probá de nuevo.");
+    buffer = await data.arrayBuffer();
+    storagePath = ref.path;
+  }
+  if (!buffer) return { need: true, uploadPath: `${prefix}${crypto.randomUUID().slice(0, 13)}-${safeName(ref.name)}` };
+  if (buffer.byteLength > MAX_FILE_BYTES) throw new Error(`${ref.name} supera los 15 MB.`);
+
+  const hash = await sha256(buffer);
+  if (!ref.force && hash !== ref.hash) {
+    const hit = await findCached(db, portfolioId, hash);
+    if (hit) return fromCache(hit, ref.name);
+  }
+  const parsed = await parseDocument({ name: ref.name, type: ref.type, buffer });
+  if (!storagePath) {
+    // Llegó directo: se guarda el original (si falla, la lectura sigue igual).
+    const path = `${prefix}${crypto.randomUUID().slice(0, 13)}-${safeName(ref.name)}`;
+    const up = await db.storage.from("documents").upload(path, buffer, { contentType: ref.type || "application/octet-stream" });
+    if (!up.error) storagePath = path;
+  }
+  const { data: row, error } = await db.from("documents").insert({
+    portfolio_id: portfolioId, file_name: ref.name.slice(0, 250), storage_path: storagePath, mime: ref.type ?? null, kind: parsed.kind, method: parsed.method,
+    status: parsed.kind === "unknown" ? "failed" : "parsed", warnings: parsed.warnings, hash, parsed, parser_version: PARSER_VERSION, size_bytes: buffer.byteLength,
+  }).select("id").single();
+  if (error || !row) throw new Error("No se pudo registrar el archivo. Probá de nuevo.");
+  return summarize(row.id as string, parsed, false);
+}
+
+/**
+ * Combina los archivos ya leídos de una carga: pasa todo a la moneda de la
+ * cartera, une tenencias, costos y movimientos, y los compara con lo guardado.
+ * No toca la cartera.
+ */
+export async function combine(db: SupabaseClient, portfolioId: string, documentIds: string[]) {
+  const { data: rows } = await db.from("documents").select("id, file_name, parsed, status, created_at").eq("portfolio_id", portfolioId).in("id", documentIds);
+  const byId = new Map((rows ?? []).map((r) => [r.id as string, r as DocRow]));
+  const docs: (ParsedDocument & { id: string })[] = [];
+  for (const id of documentIds) {
+    const row = byId.get(id);
+    if (!row?.parsed || row.parsed.kind === "unknown") continue;
+    // Copia propia: la conversión de moneda modifica el documento.
+    const d = structuredClone(row.parsed);
+    const data = CanonicalImportSchema.safeParse(d.data);
+    if (!data.success) continue;
+    docs.push({ ...d, data: data.data, id });
+  }
+  await toBaseCurrency(db, portfolioId, docs);
+  const batch = mergeDocuments(docs);
+  const history = docs.flatMap((d) => d.history ?? []);
   const { prev, keys } = await previousState(db, portfolioId);
   const rec = reconcile(prev, keys, batch);
+  const { data: lastSnap } = await db.from("snapshots").select("as_of, total_value").eq("portfolio_id", portfolioId).not("total_value", "is", null).order("as_of", { ascending: false }).limit(1).maybeSingle();
+  const total = batch.holdings.length ? value(buildState({ asOf: batch.asOf ?? "", holdings: batch.holdings }, []), {}).total : null;
   return {
-    documents: docs.map((d) => ({ id: d.id, fileName: d.fileName, kind: d.kind, method: d.method, warnings: d.warnings, holdings: d.data.holdings.length, transactions: d.data.transactions.length, asOf: d.data.asOf ?? null })),
+    documents: docs.map((d) => summarize(d.id, d, false)),
     batch,
     history,
     reconciliation: rec,
     previousAsOf: prev?.asOf ?? null,
+    /** Valor de lo que se va a guardar y del último corte, para detectar un archivo de otra cuenta. */
+    total,
+    previous: lastSnap ? { asOf: lastSnap.as_of as string, total: Number(lastSnap.total_value) } : null,
   };
 }
 
@@ -118,6 +227,8 @@ export async function confirm(db: SupabaseClient, portfolioId: string, input: z.
   const { prev, keys, txs: existing } = await previousState(db, portfolioId);
   const rec = reconcile(prev, keys, batch);
   const asOf = batch.asOf;
+  if (batch.holdings.length && !asOf) throw new Error("Falta la fecha del corte.");
+  if (asOf && asOf > new Date(Date.now() + 86400_000).toISOString().slice(0, 10)) throw new Error("La fecha del corte no puede ser futura.");
 
   const extra: Transaction[] = [];
   for (const i of rec.issues) {
@@ -125,19 +236,17 @@ export async function confirm(db: SupabaseClient, portfolioId: string, input: z.
     if (i.kind === "cash_gap" && input.decisions.recordCashGap && asOf) extra.push(cashAdjustment(i, asOf));
   }
   const toInsert = [...rec.newTransactions, ...extra];
-  if (toInsert.length) {
-    const rows = toInsert.map((t) => ({
-      portfolio_id: portfolioId, date: t.date, type: t.type, symbol: t.symbol ?? null, quantity: t.quantity ?? null, price: t.price ?? null,
-      fees: t.fees ?? null, amount: t.amount ?? null, currency: t.currency ?? null, description: t.description ?? null,
-      dedupe_key: txKey(t) + (t.type === "split" || t.description?.startsWith("Ajuste de efectivo") ? "|conf" : ""),
-      document_id: input.documentIds[0] ?? null,
-    }));
-    const { error } = await db.from("transactions").upsert(rows, { onConflict: "portfolio_id,dedupe_key", ignoreDuplicates: true });
-    if (error) throw new Error("No se pudieron guardar los movimientos: " + error.message);
-  }
+  const txRows = toInsert.map((t) => ({
+    date: t.date, type: t.type, symbol: t.symbol ?? null, quantity: t.quantity ?? null, price: t.price ?? null,
+    fees: t.fees ?? null, amount: t.amount ?? null, currency: t.currency ?? null, description: t.description ?? null,
+    dedupe_key: txKey(t) + (t.type === "split" || t.description?.startsWith("Ajuste de efectivo") ? "|conf" : ""),
+    document_id: input.documentIds[0] ?? null,
+  }));
   const allTx = [...existing, ...toInsert];
 
   // Corte con tenencias (si el documento las trae).
+  let snapshot: { as_of: string; cash: number; total_value: number; net_contributions: number | null; benchmark_value: number | null } | null = null;
+  let holdingRows: Record<string, unknown>[] = [];
   if (batch.holdings.length && asOf) {
     let holdings = batch.holdings;
     const { data: same } = await db.from("snapshots").select("id").eq("portfolio_id", portfolioId).eq("as_of", asOf).eq("source", "document").maybeSingle();
@@ -166,41 +275,70 @@ export async function confirm(db: SupabaseClient, portfolioId: string, input: z.
     let bench: number | null = null;
     const flows = allTx.filter((t) => (t.type === "deposit" || t.type === "withdrawal") && t.date <= asOf);
     if (flows.length) {
-      const closes = await getCloses(benchmarkSymbol, [...flows.map((t) => t.date), asOf]);
-      bench = benchmarkValue(flows, (d) => closes[d] ?? null, closes[asOf] ?? null);
+      // El índice de referencia es un dato accesorio: si el proveedor falla, el corte se guarda igual.
+      try {
+        const closes = await getCloses(benchmarkSymbol, [...flows.map((t) => t.date), asOf]);
+        bench = benchmarkValue(flows, (d) => closes[d] ?? null, closes[asOf] ?? null);
+      } catch { bench = null; }
     }
-    await db.from("snapshots").delete().eq("portfolio_id", portfolioId).eq("as_of", asOf);
-    const { data: snap, error } = await db.from("snapshots").insert({
-      portfolio_id: portfolioId, as_of: asOf, cash: st.cash, total_value: total,
-      net_contributions: contributions || null, benchmark_value: bench, source: "document",
-    }).select("id").single();
-    if (error || !snap) throw new Error("No se pudo guardar el corte: " + error?.message);
-    const { error: hErr } = await db.from("holdings").insert(holdings.map((h) => ({
-      snapshot_id: snap.id, portfolio_id: portfolioId, symbol: h.symbol, name: h.name ?? null, asset_type: h.assetType,
-      quantity: h.quantity, price: h.price ?? null, market_value: h.marketValue ?? null, cost_basis: h.costBasis ?? null, currency: h.currency ?? null,
-    })));
-    if (hErr) throw new Error("No se pudieron guardar las tenencias: " + hErr.message);
+    snapshot = { as_of: asOf, cash: st.cash, total_value: total, net_contributions: contributions || null, benchmark_value: bench };
+    holdingRows = holdings.map((h) => ({
+      symbol: h.symbol, name: h.name ?? null, asset_type: h.assetType, quantity: h.quantity, price: h.price ?? null,
+      market_value: h.marketValue ?? null, cost_basis: h.costBasis ?? null, currency: h.currency ?? null,
+    }));
   }
 
-  // Historial de migraciones: cortes sin detalle, solo si no hay uno de documento esa fecha.
-  if (input.history.length) await saveHistory(db, portfolioId, input.history, allTx, benchmarkSymbol);
+  // Historial de migraciones: cortes sin detalle, solo en fechas sin corte.
+  const historyRows = input.history.length ? await historyPoints(db, portfolioId, input.history, allTx, benchmarkSymbol, asOf) : [];
 
-  if (input.documentIds.length) await db.from("documents").update({ status: "confirmed" }).in("id", input.documentIds);
-  if (batch.platform) await db.from("portfolios").update({ platform: batch.platform }).eq("id", portfolioId).is("platform", null);
-  return { saved: toInsert.length, snapshot: Boolean(batch.holdings.length && asOf) };
+  // Todo junto en una sola operación de la base: o se guarda completo o no cambia nada.
+  const { data, error } = await db.rpc("save_import", {
+    p_portfolio: portfolioId, p_transactions: txRows, p_snapshot: snapshot, p_holdings: holdingRows,
+    p_history: historyRows, p_document_ids: input.documentIds, p_platform: batch.platform ?? null,
+  });
+  if (error && (error.code === "PGRST202" || /could not find the function/i.test(error.message))) {
+    // La función de guardado todavía no está en la base: se guarda paso a paso, como antes.
+    return legacySave(db, portfolioId, txRows, snapshot, holdingRows, historyRows, input.documentIds, batch.platform ?? null);
+  }
+  if (error) throw new Error("No se pudo guardar. No se cambió nada en la cartera: probá de nuevo. (" + error.message + ")");
+  const out = (data ?? {}) as { saved?: number; snapshot?: boolean; history?: number };
+  return { saved: out.saved ?? 0, snapshot: Boolean(out.snapshot), history: out.history ?? 0 };
 }
 
-async function saveHistory(db: SupabaseClient, portfolioId: string, history: HistoryPoint[], txs: Transaction[], benchmarkSymbol: string) {
+async function historyPoints(db: SupabaseClient, portfolioId: string, history: HistoryPoint[], txs: Transaction[], benchmarkSymbol: string, skip: string | null | undefined) {
   const { data: existing } = await db.from("snapshots").select("as_of").eq("portfolio_id", portfolioId);
   const taken = new Set((existing ?? []).map((r) => r.as_of as string));
-  const points = history.filter((h) => !taken.has(h.asOf));
-  if (!points.length) return;
+  const points = history.filter((h) => !taken.has(h.asOf) && h.asOf !== skip);
+  if (!points.length) return [];
   const flows = txs.filter((t) => t.type === "deposit" || t.type === "withdrawal");
-  const closes = await getCloses(benchmarkSymbol, [...flows.map((t) => t.date), ...points.map((p) => p.asOf)]);
-  const { error } = await db.from("snapshots").insert(points.map((p) => ({
-    portfolio_id: portfolioId, as_of: p.asOf, cash: p.cash ?? 0, total_value: p.total, source: "import",
+  let closes: Record<string, number> = {};
+  try { closes = await getCloses(benchmarkSymbol, [...flows.map((t) => t.date), ...points.map((p) => p.asOf)]); } catch { /* sin índice: se guarda sin comparación */ }
+  return points.map((p) => ({
+    as_of: p.asOf, cash: p.cash ?? 0, total_value: p.total,
     net_contributions: netContributions(txs, p.asOf) || null,
     benchmark_value: benchmarkValue(flows.filter((t) => t.date <= p.asOf), (d) => closes[d] ?? null, closes[p.asOf] ?? null),
-  })));
-  if (error) throw new Error("No se pudo guardar el historial: " + error.message);
+  }));
+}
+
+/** Guardado paso a paso (sin transacción). Solo se usa si la base no tiene la función save_import. */
+async function legacySave(db: SupabaseClient, portfolioId: string, txRows: Record<string, unknown>[], snapshot: Record<string, unknown> | null,
+  holdingRows: Record<string, unknown>[], historyRows: Record<string, unknown>[], documentIds: string[], platform: string | null) {
+  if (txRows.length) {
+    const { error } = await db.from("transactions").upsert(txRows.map((t) => ({ ...t, portfolio_id: portfolioId })), { onConflict: "portfolio_id,dedupe_key", ignoreDuplicates: true });
+    if (error) throw new Error("No se pudieron guardar los movimientos: " + error.message);
+  }
+  if (snapshot) {
+    await db.from("snapshots").delete().eq("portfolio_id", portfolioId).eq("as_of", snapshot.as_of as string);
+    const { data: snap, error } = await db.from("snapshots").insert({ ...snapshot, portfolio_id: portfolioId, source: "document" }).select("id").single();
+    if (error || !snap) throw new Error("No se pudo guardar el corte: " + error?.message);
+    const { error: hErr } = await db.from("holdings").insert(holdingRows.map((h) => ({ ...h, snapshot_id: snap.id, portfolio_id: portfolioId })));
+    if (hErr) throw new Error("No se pudieron guardar las tenencias: " + hErr.message);
+  }
+  if (historyRows.length) {
+    const { error } = await db.from("snapshots").upsert(historyRows.map((h) => ({ ...h, portfolio_id: portfolioId, source: "import" })), { onConflict: "portfolio_id,as_of", ignoreDuplicates: true });
+    if (error) throw new Error("No se pudo guardar el historial: " + error.message);
+  }
+  if (documentIds.length) await db.from("documents").update({ status: "confirmed" }).in("id", documentIds);
+  if (platform) await db.from("portfolios").update({ platform }).eq("id", portfolioId).is("platform", null);
+  return { saved: txRows.length, snapshot: Boolean(snapshot), history: historyRows.length };
 }

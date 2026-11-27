@@ -3,6 +3,8 @@ import { useMemo, useState, useTransition } from "react";
 import { addTransaction, deleteTransaction } from "@/app/actions";
 import { TX_TYPE_LABEL, TX_TYPES, type Transaction, type TxType } from "@/lib/model";
 import { date, money, price, qty, tone } from "@/lib/format";
+import { api, ApiError, goToLogin } from "@/lib/http";
+import { prepareFile } from "@/lib/prepareFile";
 
 type Tx = Transaction & { id: string };
 const GROUPS: { k: string; l: string; types: TxType[] }[] = [
@@ -105,19 +107,20 @@ function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; curre
   const total = d.amount ? num(d.amount) : q != null && p != null ? q * p + (d.type === "sell" ? -fee : fee) : null;
   const cur = d.currency === "ARS" ? "ARS" : currency;
 
-  async function readCapture(file: File) {
+  async function readCapture(original: File) {
     setReading(true); setError(null); setNote(null);
     try {
+      // Las fotos del celular se achican antes de enviarlas: suben más rápido y no chocan con el límite de tamaño.
+      const { file } = await prepareFile(original);
       const body = new FormData();
-      body.set("file", file);
-      const res = await fetch(`/api/carteras/${portfolioId}/leer-orden`, { method: "POST", body });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "No se pudo leer la imagen.");
-      const drafts = (json.transactions as Transaction[]).map((t) => fromTx(t, currency));
+      body.set("file", file, file.name);
+      const json = await api<{ transactions: Transaction[] }>(`/api/carteras/${portfolioId}/leer-orden`, { method: "POST", body, retries: 0 });
+      const drafts = json.transactions.map((t) => fromTx(t, currency));
       if (drafts.length === 1) { setD(drafts[0]); setMany([]); setNote("Completado desde la captura: revisá los datos y guardá."); }
       else { setMany(drafts); setNote(`La captura tiene ${drafts.length} operaciones.`); }
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && e.session) { goToLogin(); return; }
+      setError((e as Error).message || "No se pudo leer la imagen.");
     } finally {
       setReading(false);
     }

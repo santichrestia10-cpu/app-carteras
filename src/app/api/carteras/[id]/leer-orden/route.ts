@@ -14,7 +14,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
   const { id } = await ctx.params;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Sesión vencida. Volvé a ingresar." }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "Tu sesión venció. Volvé a ingresar.", code: "sesion" }, { status: 401 });
   const { data: portfolio } = await supabase.from("portfolios").select("id").eq("id", id).maybeSingle();
   if (!portfolio) return NextResponse.json({ error: "Cartera no encontrada." }, { status: 404 });
 
@@ -24,6 +24,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
   if (file.size > MAX_FILE_BYTES) return NextResponse.json({ error: "La imagen supera los 15 MB." }, { status: 400 });
   try {
     const doc = await parseDocument({ name: file.name || "captura-orden.jpg", type: file.type, buffer: await file.arrayBuffer() });
+    if (doc.failed) return NextResponse.json({ error: doc.failed }, { status: 422 });
     const transactions = doc.data.transactions
       .filter((t) => t.type !== "other")
       .map((t) => ({ ...t, currency: normCurrency(t.currency) ?? normCurrency(doc.data.currency) ?? "USD" }));

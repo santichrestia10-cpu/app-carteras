@@ -115,4 +115,16 @@ describe("combinación de documentos del mismo día", () => {
     expect(m.cash).toBeCloseTo(96420.99, 2);
     expect(m.holdings.find((x) => x.symbol === "NVDA")!.costBasis).toBe(160000);
   });
+  it("varias capturas de tenencias del mismo día se completan entre sí", () => {
+    const base = { platform: null, accountName: null, currency: "USD", transactions: [], cash: null };
+    const shot = (name: string, asOf: string | null, hs: ReturnType<typeof h>[]) => ({ fileName: name, kind: "holdings" as const, method: "ai" as const, warnings: [], data: { ...base, asOf, holdings: hs } });
+    const m = mergeDocuments([
+      shot("1.png", "2026-11-27", [h("AAPL", 10), h("MSFT", 5), h("USD", 100, { assetType: "cash", marketValue: 100 })]),
+      shot("2.png", "2026-11-27", [h("MSFT", 5), h("NVDA", 3)]),
+      shot("3.png", null, [h("GGAL", 7)]),
+      shot("viejo.png", "2026-10-01", [h("XOM", 1)]),
+    ]);
+    expect(m.holdings.map((x) => x.symbol).sort()).toEqual(["AAPL", "GGAL", "MSFT", "NVDA", "USD"]);
+    expect(m.cash).toBe(100);
+  });
 });
