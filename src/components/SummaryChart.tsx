@@ -78,13 +78,16 @@ export default function SummaryChart({ points, currency, benchmark, evolutionHre
         <span aria-hidden="true" style={{ position: "absolute", left: `calc(${(X(idx) / W) * 100}% - 5px)`, top: Y(p.value) - 5, width: 10, height: 10, borderRadius: 99, background: "var(--accent)", border: "2px solid #fff", boxShadow: "0 0 0 1px var(--accent)", pointerEvents: "none" }} />
       </div>
 
-      <div className="row" style={{ alignItems: "center" }}>
+      <div className="stack-sm" style={{ gap: 8 }}>
         <div className="chips" role="group" aria-label="Período">
           {RANGES.map((r) => (
             <button key={r.k} type="button" className="chip" style={{ height: 32 }} aria-pressed={range === r.k} onClick={() => { setRange(r.k); setSel(null); }}>{r.l}</button>
           ))}
         </div>
-        <span className={`xs strong ${tone(change)}`} style={{ flex: "none" }}>Resultado {sel != null ? "hasta acá" : "del período"}: {moneySigned(change, currency)}</span>
+        <div className="row small">
+          <span className="muted">Resultado {sel != null ? "hasta acá" : "del período"}</span>
+          <span className={`strong num ${tone(change)}`}>{moneySigned(change, currency)}</span>
+        </div>
       </div>
 
       <div style={{ background: "var(--bg)", borderRadius: 12, padding: "10px 12px" }} className="stack-sm" aria-live="polite">
@@ -92,11 +95,11 @@ export default function SummaryChart({ points, currency, benchmark, evolutionHre
           <span className="small strong">{p.live ? "Ahora" : date(p.date)}{p.source === "corte" ? " · corte cargado" : ""}</span>
           <span className="small strong num">{money(p.value, currency)}</span>
         </div>
-        <div className="grid2" style={{ gap: "4px 12px", fontSize: 12 }}>
+        <div className="stack-sm" style={{ gap: 4, fontSize: 13 }}>
           {invested != null && <Line k="Invertido" v={money(invested, currency)} />}
           {p.cash != null && <Line k="Efectivo" v={money(p.cash, currency)} />}
           {p.contributions != null && <Line k="Aportes" v={money(p.contributions, currency)} />}
-          {net != null && <Line k="Resultado" v={`${moneySigned(net, currency)} (${pct(p.contributions ? net / p.contributions : null)})`} cls={tone(net)} />}
+          {net != null && <Line k="Resultado vs aportes" v={`${moneySigned(net, currency)} (${pct(p.contributions ? net / p.contributions : null)})`} cls={tone(net)} />}
           {vsB != null && <Line k={`Vs ${benchmark}`} v={moneySigned(vsB, currency)} cls={tone(vsB)} />}
         </div>
         {p.top && p.top.length > 0 && (
@@ -110,5 +113,5 @@ export default function SummaryChart({ points, currency, benchmark, evolutionHre
 }
 
 function Line({ k, v, cls = "" }: { k: string; v: string; cls?: string }) {
-  return <div className="row"><span className="muted">{k}</span><span className={`num ${cls}`}>{v}</span></div>;
+  return <div className="row"><span className="muted">{k}</span><span className={`num strong ${cls}`} style={{ whiteSpace: "nowrap" }}>{v}</span></div>;
 }

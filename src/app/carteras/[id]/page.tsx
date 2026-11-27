@@ -50,14 +50,10 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
   const resultRest = v.net != null ? v.net - val.unrealized - income - costs : null;
 
   return (
-    <main className="page with-nav">
+    <main className="page with-nav with-fab">
       <TopBar title={v.portfolio.name} subtitle={[v.portfolio.platform, cur].filter(Boolean).join(" · ")} back="/" uploadHref={`${base}/cargar`}
         right={<>
           <PrivacyToggle />
-          <Sheet title="Compartir la cartera" className="icon-btn share-btn" style={{ width: 44, padding: 0, justifyContent: "center", alignItems: "center" }}
-            card={<span aria-label="Compartir" title="Compartir" style={{ display: "inline-flex" }}><Share size={20} />{(shares?.length ?? 0) > 0 && <i className="badge-dot" aria-hidden="true" />}</span>}>
-            <ShareManager portfolioId={id} shares={shares ?? []} bare />
-          </Sheet>
           <Link href={`${base}/ajustes`} className="link-btn" style={{ padding: "0 6px" }}>Ajustes</Link>
         </>} />
 
@@ -200,6 +196,12 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
             ))}
           </section>
         </>
+      )}
+      {!empty && (
+        <Sheet title="Compartir la cartera" className="share-fab" style={{ width: "auto", padding: "0 16px 0 14px", gap: 8 }}
+          card={<><Share size={18} /><span>Compartir</span>{(shares?.length ?? 0) > 0 && <i className="badge-dot" aria-hidden="true" />}</>}>
+          <ShareManager portfolioId={id} shares={shares ?? []} bare />
+        </Sheet>
       )}
     </main>
   );

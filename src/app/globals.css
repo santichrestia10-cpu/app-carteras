@@ -146,6 +146,10 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .stats b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stats em { font-style: normal; font-size: 12px; font-weight: 600; }
 
-/* Botón de compartir en la barra superior: destacado para que se vea. */
-.share-btn { background: var(--accent-soft) !important; color: var(--accent) !important; border-color: transparent !important; position: relative; display: inline-flex !important; }
-.badge-dot { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--pos); border: 2px solid var(--accent-soft); }
+/* Botón flotante de compartir: abajo a la izquierda, arriba de la barra de navegación. */
+.share-fab { position: fixed; z-index: 11; left: max(16px, calc(50% - 264px)); bottom: calc(86px + env(safe-area-inset-bottom));
+  height: 46px; border-radius: 999px; border: 0; background: var(--accent); color: #fff !important; font-weight: 600; font-size: 14px;
+  display: inline-flex; align-items: center; box-shadow: 0 6px 18px rgba(30, 64, 175, 0.35); }
+.share-fab:active { transform: scale(0.97); }
+.badge-dot { position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #4ade80; border: 2px solid var(--accent); }
+.page.with-fab { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
