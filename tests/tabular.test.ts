@@ -31,6 +31,11 @@ describe("números y fechas", () => {
     expect(inferAssetType("Money Market Funds")).toBe("cash");
     expect(inferAssetType("Exchange-Traded Funds", "ISHARES BITCOIN TR ETF")).toBe("crypto");
     expect(inferAssetType("CEDEAR")).toBe("stock");
+    expect(inferAssetType(null, "NVIDIA CORP COM", "NVDA")).toBe("stock");
+    expect(inferAssetType(null, "ALPHABET INC CL A")).toBe("stock");
+    expect(inferAssetType(null, "IREN LTD REGISTERED SHS ISIN#AU0000185993")).toBe("stock");
+    expect(inferAssetType(null, "FORS FUND", "MMFFORS")).toBe("cash");
+    expect(inferTxType("Cash", "Return Of Principal Received")).toBe("capital_return");
   });
 });
 

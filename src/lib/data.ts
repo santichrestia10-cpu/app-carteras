@@ -64,43 +64,45 @@ export interface PortfolioView {
 
 export async function loadPortfolio(id: string, opts: { benchmark?: boolean } = {}): Promise<PortfolioView | null> {
   const supabase = await createClient();
-  const { data: portfolio } = await supabase.from("portfolios").select("id, name, platform, base_currency, benchmark, created_at").eq("id", id).maybeSingle();
-  if (!portfolio) return null;
-
-  const [{ data: snaps }, { data: txs }, { data: notes }] = await Promise.all([
+  // 1ª ronda, todo en paralelo: cartera, cortes, movimientos, notas, último documento.
+  const [{ data: portfolio }, { data: snaps }, { data: txs }, { data: notes }, { data: lastDoc }] = await Promise.all([
+    supabase.from("portfolios").select("id, name, platform, base_currency, benchmark, created_at").eq("id", id).maybeSingle(),
     supabase.from("snapshots").select("id, as_of, cash, total_value, net_contributions, benchmark_value, source").eq("portfolio_id", id).order("as_of"),
     supabase.from("transactions").select("id, date, type, symbol, quantity, price, fees, amount, currency, description").eq("portfolio_id", id).order("date"),
     supabase.from("notes").select("symbol, body").eq("portfolio_id", id),
+    supabase.from("documents").select("created_at").eq("portfolio_id", id).eq("status", "confirmed").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  if (!portfolio) return null;
   const snapshots = (snaps ?? []).map((s) => ({ ...s, cash: Number(s.cash), total_value: n(s.total_value), net_contributions: n(s.net_contributions), benchmark_value: n(s.benchmark_value) })) as SnapshotRow[];
   const transactions = (txs ?? []).map((r) => toTx(r as TxRow));
   // Las tenencias salen del último corte con detalle (no de los puntos migrados).
   const last = snapshots.filter((s) => s.source !== "import").at(-1) ?? null;
 
+  // 2ª ronda: tenencias del último corte.
   let holdings: Holding[] = [];
   if (last) {
     const { data } = await supabase.from("holdings").select("symbol, name, asset_type, quantity, price, market_value, cost_basis, currency").eq("snapshot_id", last.id);
     holdings = (data ?? []).map((r) => toHolding(r as HoldingRow));
   }
   const state = buildState(last ? { asOf: last.as_of, holdings } : null, transactions);
-  const quotes = await getQuotes(state.positions.filter((p) => p.assetType !== "cash").map((p) => p.symbol));
-  const valuation = value(state, quotes);
   const contributions = netContributions(transactions);
-  const net = contributions ? valuation.total - contributions : null;
+  const wantBench = opts.benchmark !== false && Boolean(contributions);
+  const flows = transactions.filter((t) => t.type === "deposit" || t.type === "withdrawal");
 
-  let bench: number | null = null;
-  if (opts.benchmark !== false && contributions) {
-    const flows = transactions.filter((t) => t.type === "deposit" || t.type === "withdrawal");
-    const closes = await getCloses(portfolio.benchmark, flows.map((t) => t.date));
-    const now = (await getQuotes([portfolio.benchmark]))[portfolio.benchmark]?.price ?? null;
-    bench = benchmarkValue(flows, (d) => closes[d] ?? null, now);
-  }
+  // 3ª ronda en paralelo: cotizaciones (incluido el índice) e historial del índice.
+  const symbols = state.positions.filter((p) => p.assetType !== "cash").map((p) => p.symbol);
+  const [quotes, closes] = await Promise.all([
+    getQuotes(wantBench ? [...symbols, portfolio.benchmark] : symbols),
+    wantBench ? getCloses(portfolio.benchmark, flows.map((t) => t.date)) : Promise.resolve({} as Record<string, number>),
+  ]);
+  const valuation = value(state, quotes);
+  const net = contributions ? valuation.total - contributions : null;
+  const bench = wantBench ? benchmarkValue(flows, (d) => closes[d] ?? null, quotes[portfolio.benchmark]?.price ?? null) : null;
 
   const prevTotal = snapshots.filter((s) => s.total_value != null).at(-1);
   const changeSinceLast = prevTotal?.total_value
     ? { amount: valuation.total - prevTotal.total_value, pct: (valuation.total - prevTotal.total_value) / prevTotal.total_value, date: prevTotal.as_of }
     : null;
-  const { data: lastDoc } = await supabase.from("documents").select("created_at").eq("portfolio_id", id).eq("status", "confirmed").order("created_at", { ascending: false }).limit(1).maybeSingle();
   const refDate = lastDoc?.created_at ?? null;
 
   return {

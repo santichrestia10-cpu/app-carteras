@@ -52,6 +52,11 @@ export function buildState(
     .sort((a, b) => a.date.localeCompare(b.date));
   for (const t of after) {
     cash += t.amount ?? 0;
+    if (t.type === "capital_return" && t.symbol) {
+      const cur = pos.get(t.symbol);
+      if (cur?.costBasis != null) cur.costBasis -= Math.abs(t.amount ?? 0);
+      continue;
+    }
     if (!t.symbol || !t.quantity) continue;
     const p = pos.get(t.symbol) ?? {
       symbol: t.symbol, name: null, assetType: "other" as AssetType, quantity: 0, costBasis: 0, lastKnownPrice: t.price ?? null, currency: t.currency ?? null,

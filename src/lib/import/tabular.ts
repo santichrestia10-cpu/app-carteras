@@ -116,12 +116,15 @@ export function inferAssetType(...texts: (string | null | undefined)[]): AssetTy
   if (has("option", "opcion", "call ", "put ")) return "option";
   if (has("fund", "fondo", "fci", "mutual")) return "fund";
   if (has("equit", "common", "accion", "stock", "cedear", "share", "adr", "ordinary")) return "stock";
+  // Descripciones típicas de acciones: "NVIDIA CORP COM", "ALPHABET INC CL A", "IREN LTD REGISTERED SHS".
+  if (/( |^)(com|corp|corporation|inc|ltd|plc|cl [a-c]|class [a-c]|shs|co|sa|ag|nv|holdings?)( |$)/.test(t)) return "stock";
   return "other";
 }
 
 const TX_RULES: [TxType, string[]][] = [
   ["split", ["split", "desdoblamiento"]],
   ["tax", ["non resident alien tax", "withholding", "nra tax", "tax", "impuesto", "retencion", "percepcion"]],
+  ["capital_return", ["return of principal", "return of capital", "devolucion de capital", "amortizacion", "reembolso de capital"]],
   ["dividend", ["dividend", "dividendo", "div received"]],
   ["interest", ["interest", "interes", "renta", "coupon", "cupon"]],
   ["buy", ["buy", "bought", "compra", "purchase", "suscripcion"]],
@@ -261,7 +264,7 @@ function readTransactions(rows: Cell[][], m: Mapping, ctx: Ctx): Transaction[] {
       if (type === "sell") amount = gross - (fees ?? 0);
     }
     if (amount != null && amount > 0 && ["buy", "withdrawal", "tax", "fee", "transfer_out"].includes(type)) amount = -amount;
-    if (amount != null && amount < 0 && ["sell", "dividend", "interest", "deposit"].includes(type)) amount = -amount;
+    if (amount != null && amount < 0 && ["sell", "dividend", "interest", "deposit", "capital_return"].includes(type)) amount = -amount;
     out.push({
       date, type,
       symbol: symbolOf(get(row, c.symbol)),

@@ -71,7 +71,7 @@ Reglas:
 - Números: interpretá bien el formato (1.234,56 o 1,234.56). Fechas en yyyy-mm-dd.
 - Efectivo, money market y saldos en moneda van como assetType "cash".
 - Anotá en warnings todo lo que no estés seguro de haber leído bien.
-Respondé solo llamando a la herramienta guardar_cartera.`;
+Respondé con el objeto JSON pedido.`;
 
 export interface AiInput {
   fileName: string;
@@ -93,16 +93,29 @@ export async function extractWithAi(input: AiInput): Promise<{ kind: DocumentKin
   if (input.image) content.push({ type: "image", source: { type: "base64", media_type: input.image.mediaType, data: input.image.base64 } });
   content.push({ type: "text", text: `${INSTRUCTIONS}\n\nArchivo: ${input.fileName}${input.text ? `\n\nContenido:\n${input.text}` : ""}` });
 
-  const res = await client.messages.create({
-    model: MODEL,
-    max_tokens: 16000,
-    tools: [TOOL],
-    tool_choice: { type: "tool", name: TOOL.name },
-    messages: [{ role: "user", content }],
-  });
-  const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") throw new Error("La IA no devolvió datos estructurados.");
-  const raw = block.input as Record<string, unknown> & { kind?: DocumentKind; warnings?: string[] };
+  // Salida estructurada con el esquema canónico (no todos los modelos aceptan
+  // forzar una herramienta). Si el modelo no soporta el formato, se pide JSON plano.
+  const schema = strictSchema(TOOL.input_schema);
+  let raw: Record<string, unknown> & { kind?: DocumentKind; warnings?: string[] };
+  try {
+    const res = await client.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      output_config: { format: { type: "json_schema", schema } },
+      messages: [{ role: "user", content }],
+    });
+    raw = parseJsonText(res.content);
+  } catch (e) {
+    // Si el esquema o el formato no se aceptan (error 400), se reintenta pidiendo JSON plano.
+    const status = (e as { status?: number }).status;
+    if (status !== 400) throw e;
+    const res = await client.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      messages: [{ role: "user", content: [...content, { type: "text", text: `Respondé SOLO con un objeto JSON que cumpla este esquema, sin texto alrededor:\n${JSON.stringify(TOOL.input_schema)}` }] }],
+    });
+    raw = parseJsonText(res.content);
+  }
   const parsed = CanonicalImportSchema.safeParse(raw);
   if (!parsed.success) throw new Error("La IA devolvió datos con un formato inválido: " + parsed.error.issues[0]?.message);
   return {
@@ -110,4 +123,22 @@ export async function extractWithAi(input: AiInput): Promise<{ kind: DocumentKin
     data: parsed.data,
     warnings: ["Leído con IA: revisá los números antes de confirmar.", ...(raw.warnings ?? [])],
   };
+}
+
+function parseJsonText(blocks: Anthropic.ContentBlock[]): Record<string, unknown> & { kind?: DocumentKind; warnings?: string[] } {
+  const text = blocks.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("");
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end < start) throw new Error("La IA no devolvió datos estructurados.");
+  return JSON.parse(text.slice(start, end + 1));
+}
+
+/** Los esquemas de salida estructurada piden additionalProperties: false en cada objeto. */
+function strictSchema(node: unknown): Record<string, unknown> {
+  if (Array.isArray(node)) return node.map(strictSchema) as unknown as Record<string, unknown>;
+  if (!node || typeof node !== "object") return node as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node)) out[k] = typeof v === "object" ? strictSchema(v) : v;
+  if (out.type === "object") out.additionalProperties = false;
+  return out;
 }

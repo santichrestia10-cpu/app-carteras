@@ -86,7 +86,7 @@ export async function addTransaction(portfolioId: string, _: FormState, form: Fo
     amount = out ? -Math.abs(amount) : t.type === "split" ? 0 : Math.abs(amount);
   }
   if (["buy", "sell", "split"].includes(t.type) && (!t.symbol || !t.quantity)) return { error: "Indicá el ticker y la cantidad." };
-  if (["deposit", "withdrawal", "dividend", "interest", "tax", "fee"].includes(t.type) && amount == null) return { error: "Indicá el monto." };
+  if (["deposit", "withdrawal", "dividend", "interest", "tax", "fee", "capital_return"].includes(t.type) && amount == null) return { error: "Indicá el monto." };
   const row = { ...t, symbol: t.symbol || null, amount: amount ?? null, quantity: t.quantity ?? null, price: t.price ?? null, fees: t.fees ?? null, description: t.description || "Carga manual" };
   const supabase = await createClient();
   const { error } = await supabase.from("transactions").insert({ portfolio_id: portfolioId, ...row, dedupe_key: txKey(row) + "|manual|" + Date.now() });

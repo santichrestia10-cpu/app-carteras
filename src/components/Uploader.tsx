@@ -54,6 +54,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
           documentIds: res.documents.map((d) => d.id).filter(Boolean),
+          kinds: res.documents.filter((d) => d.kind !== "unknown").map((d) => d.kind),
           batch: { ...res.batch, asOf: asOf || res.batch.asOf },
           history: res.history,
           decisions: { acceptSplits: Object.entries(splits).filter(([, v]) => v).map(([k]) => k), recordCashGap: cashGap },

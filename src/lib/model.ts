@@ -23,7 +23,7 @@ export const ASSET_TYPE_LABEL: Record<AssetType, string> = {
 
 export const TX_TYPES = [
   "buy", "sell", "dividend", "interest", "tax", "fee",
-  "deposit", "withdrawal", "split", "transfer_in", "transfer_out", "other",
+  "deposit", "withdrawal", "split", "transfer_in", "transfer_out", "capital_return", "other",
 ] as const;
 export type TxType = (typeof TX_TYPES)[number];
 
@@ -39,6 +39,7 @@ export const TX_TYPE_LABEL: Record<TxType, string> = {
   split: "Split",
   transfer_in: "Transferencia recibida",
   transfer_out: "Transferencia enviada",
+  capital_return: "Devolución de capital",
   other: "Otro",
 };
 

@@ -72,7 +72,7 @@ create table if not exists public.transactions (
   portfolio_id uuid not null references public.portfolios (id) on delete cascade,
   owner uuid not null default auth.uid() references auth.users (id) on delete cascade,
   date date not null,
-  type text not null check (type in ('buy','sell','dividend','interest','tax','fee','deposit','withdrawal','split','transfer_in','transfer_out','other')),
+  type text not null check (type in ('buy','sell','dividend','interest','tax','fee','deposit','withdrawal','split','transfer_in','transfer_out','capital_return','other')),
   symbol text,
   quantity numeric,
   price numeric,
@@ -187,3 +187,8 @@ drop policy if exists "documentos propios" on storage.objects;
 create policy "documentos propios" on storage.objects for all to authenticated
   using (bucket_id = 'documents' and (storage.foldername(name))[1] = auth.uid()::text)
   with check (bucket_id = 'documents' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ---------- Cambios posteriores (se pueden correr sobre una base existente) ----------
+-- 2026-11-27: tipo "devolución de capital" (ej. Return Of Principal de preferidas).
+alter table public.transactions drop constraint if exists transactions_type_check;
+alter table public.transactions add constraint transactions_type_check check (type in ('buy','sell','dividend','interest','tax','fee','deposit','withdrawal','split','transfer_in','transfer_out','capital_return','other'));

@@ -8,7 +8,7 @@ type Tx = Transaction & { id: string };
 const GROUPS: { k: string; l: string; types: TxType[] }[] = [
   { k: "", l: "Todos", types: [] },
   { k: "trades", l: "Compras y ventas", types: ["buy", "sell", "split", "transfer_in", "transfer_out"] },
-  { k: "income", l: "Dividendos e intereses", types: ["dividend", "interest"] },
+  { k: "income", l: "Dividendos e intereses", types: ["dividend", "interest", "capital_return"] },
   { k: "cash", l: "Aportes y retiros", types: ["deposit", "withdrawal"] },
   { k: "costs", l: "Impuestos y comisiones", types: ["tax", "fee"] },
 ];

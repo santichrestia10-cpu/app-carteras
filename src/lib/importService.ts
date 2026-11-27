@@ -72,6 +72,8 @@ export async function analyze(db: SupabaseClient, userId: string, portfolioId: s
 
 export const ConfirmInput = z.object({
   documentIds: z.array(z.string().uuid()).default([]),
+  /** Tipos de documento de la carga (holdings, gains…). */
+  kinds: z.array(z.string()).default([]),
   batch: CanonicalImportSchema,
   history: z.array(HistoryPointSchema).default([]),
   decisions: z.object({
@@ -106,7 +108,28 @@ export async function confirm(db: SupabaseClient, portfolioId: string, input: z.
 
   // Corte con tenencias (si el documento las trae).
   if (batch.holdings.length && asOf) {
-    const st = buildState({ asOf, holdings: batch.holdings }, []);
+    let holdings = batch.holdings;
+    const { data: same } = await db.from("snapshots").select("id").eq("portfolio_id", portfolioId).eq("as_of", asOf).eq("source", "document").maybeSingle();
+    const onlyCosts = input.kinds.length > 0 && input.kinds.every((k) => k === "gains" || k === "transactions");
+    if (same && onlyCosts) {
+      // Un archivo de costos/lotes completa el corte que ya hay ese día, no lo reemplaza:
+      // conserva tipo de activo, nombre, precio y la liquidez del documento de tenencias.
+      const { data: hs } = await db.from("holdings").select("symbol, name, asset_type, quantity, price, market_value, cost_basis, currency").eq("snapshot_id", same.id);
+      const current = (hs ?? []).map(toHolding);
+      const bySym = new Map(current.map((h) => [h.symbol, h]));
+      for (const h of batch.holdings) {
+        if (h.assetType === "cash") continue;
+        const cur = bySym.get(h.symbol);
+        if (!cur) { current.push(h); continue; }
+        if (h.costBasis != null) cur.costBasis = h.costBasis;
+        cur.name = cur.name ?? h.name;
+        cur.price = cur.price ?? h.price;
+        cur.marketValue = cur.marketValue ?? h.marketValue;
+        if (cur.assetType === "other" && h.assetType !== "other") cur.assetType = h.assetType;
+      }
+      holdings = current;
+    }
+    const st = buildState({ asOf, holdings }, []);
     const total = value(st, {}).total;
     const contributions = netContributions(allTx, asOf);
     let bench: number | null = null;
@@ -121,7 +144,7 @@ export async function confirm(db: SupabaseClient, portfolioId: string, input: z.
       net_contributions: contributions || null, benchmark_value: bench, source: "document",
     }).select("id").single();
     if (error || !snap) throw new Error("No se pudo guardar el corte: " + error?.message);
-    const { error: hErr } = await db.from("holdings").insert(batch.holdings.map((h) => ({
+    const { error: hErr } = await db.from("holdings").insert(holdings.map((h) => ({
       snapshot_id: snap.id, portfolio_id: portfolioId, symbol: h.symbol, name: h.name ?? null, asset_type: h.assetType,
       quantity: h.quantity, price: h.price ?? null, market_value: h.marketValue ?? null, cost_basis: h.costBasis ?? null, currency: h.currency ?? null,
     })));
@@ -143,9 +166,10 @@ async function saveHistory(db: SupabaseClient, portfolioId: string, history: His
   if (!points.length) return;
   const flows = txs.filter((t) => t.type === "deposit" || t.type === "withdrawal");
   const closes = await getCloses(benchmarkSymbol, [...flows.map((t) => t.date), ...points.map((p) => p.asOf)]);
-  await db.from("snapshots").insert(points.map((p) => ({
+  const { error } = await db.from("snapshots").insert(points.map((p) => ({
     portfolio_id: portfolioId, as_of: p.asOf, cash: p.cash ?? 0, total_value: p.total, source: "import",
     net_contributions: netContributions(txs, p.asOf) || null,
     benchmark_value: benchmarkValue(flows.filter((t) => t.date <= p.asOf), (d) => closes[d] ?? null, closes[p.asOf] ?? null),
   })));
+  if (error) throw new Error("No se pudo guardar el historial: " + error.message);
 }
