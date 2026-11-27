@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import TopBar from "@/components/TopBar";
 import SummaryChart from "@/components/SummaryChart";
 import Sheet from "@/components/Sheet";
+import { PrivacyToggle } from "@/components/Privacy";
 import { colorFor } from "@/components/colors";
 import { loadPortfolio } from "@/lib/data";
 import { evolution } from "@/lib/evolution";
@@ -32,12 +33,19 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
   const incomeYear = v.transactions.filter((t) => (t.type === "dividend" || t.type === "interest") && t.date.startsWith(year)).reduce((s, t) => s + (t.amount ?? 0), 0);
   const taxYear = v.transactions.filter((t) => t.type === "tax" && t.date.startsWith(year)).reduce((s, t) => s + (t.amount ?? 0), 0);
   const withPnl = val.positions.filter((p) => p.pnl != null).sort((a, b) => (a.pnl ?? 0) - (b.pnl ?? 0));
+  // "Hoy en tu cartera": lo que más se movió en el día y lo cobrado en los últimos 7 días.
+  const moved = val.positions.filter((p) => p.changePct != null && p.changePct !== 0);
+  const up = [...moved].filter((p) => p.changePct! > 0).sort((a, b) => b.changePct! - a.changePct!).slice(0, 3);
+  const down = [...moved].filter((p) => p.changePct! < 0).sort((a, b) => a.changePct! - b.changePct!).slice(0, 3);
+  const weekAgo = daysAgo(7);
+  const cashedWeek = v.transactions.filter((t) => (t.type === "dividend" || t.type === "interest" || t.type === "capital_return") && t.date >= weekAgo && (t.amount ?? 0) > 0);
+  const cashedWeekSum = cashedWeek.reduce((s, t) => s + (t.amount ?? 0), 0);
   const resultRest = v.net != null ? v.net - val.unrealized - income - costs : null;
 
   return (
     <main className="page with-nav">
       <TopBar title={v.portfolio.name} subtitle={[v.portfolio.platform, cur].filter(Boolean).join(" · ")} back="/" uploadHref={`${base}/cargar`}
-        right={<Link href={`${base}/ajustes`} className="link-btn" style={{ padding: "0 6px" }}>Ajustes</Link>} />
+        right={<><PrivacyToggle /><Link href={`${base}/ajustes`} className="link-btn" style={{ padding: "0 6px" }}>Ajustes</Link></>} />
 
       {empty ? (
         <div className="card empty">
@@ -57,6 +65,28 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
             <span className="xs muted">{v.hasLivePrices ? "Precios en vivo (pueden tener demora)" : "Precios del último documento"}</span>
             <SummaryChart points={points} currency={cur} benchmark={v.benchmark.symbol} evolutionHref={`${base}/evolucion`} />
           </section>
+
+          {(val.dayChange != null || cashedWeek.length > 0) && (
+            <section className="card stack">
+              <div className="row" style={{ alignItems: "baseline" }}>
+                <h2 className="h2">Hoy en tu cartera</h2>
+                {val.dayChange != null && <span className={`strong num ${tone(val.dayChange)}`}>{moneySigned(val.dayChange, cur)} ({pct(val.dayChangePct)})</span>}
+              </div>
+              {(up.length > 0 || down.length > 0) && (
+                <div className="grid2" style={{ gap: 14 }}>
+                  <Movers title="Suben" list={up} base={base} cur={cur} />
+                  <Movers title="Bajan" list={down} base={base} cur={cur} />
+                </div>
+              )}
+              {cashedWeek.length > 0 && (
+                <Link href={`${base}/movimientos?grupo=income`} className="row small tap" style={{ textDecoration: "none", color: "inherit", borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+                  <span className="muted">Cobrado en los últimos 7 días · {[...new Set(cashedWeek.map((t) => t.symbol).filter(Boolean))].slice(0, 4).join(", ") || `${cashedWeek.length} pagos`}</span>
+                  <span className="strong pos">{moneySigned(cashedWeekSum, cur)} ›</span>
+                </Link>
+              )}
+              {val.dayChange == null && <span className="xs muted">Sin cotizaciones en vivo: la variación del día aparece cuando hay precios del mercado.</span>}
+            </section>
+          )}
 
           <div className="grid2">
             <Sheet title="Resultado vs aportes" card={<Kpi label="Resultado vs aportes" value={v.net != null ? moneySigned(v.net, cur) : "—"} sub={v.net != null ? pct(v.netPct) : "Cargá los aportes"} toneValue={v.net} />}>
@@ -158,6 +188,25 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
         </>
       )}
     </main>
+  );
+}
+
+function daysAgo(n: number) {
+  return new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+}
+
+function Movers({ title, list, base, cur }: { title: string; list: { symbol: string; changePct: number | null; dayChange: number | null }[]; base: string; cur: string }) {
+  return (
+    <div className="stack-sm" style={{ gap: 2, minWidth: 0 }}>
+      <span className="xs muted">{title}</span>
+      {list.length === 0 && <span className="small muted">—</span>}
+      {list.map((p) => (
+        <Link key={p.symbol} href={`${base}/posiciones?ver=${encodeURIComponent(p.symbol)}`} className="tap" style={{ display: "flex", justifyContent: "space-between", gap: 6, padding: "5px 0", textDecoration: "none", color: "inherit" }}>
+          <span className="strong small ellipsis">{p.symbol}</span>
+          <span className={`small strong ${tone(p.changePct)}`} title={moneySigned(p.dayChange, cur)}>{pct(p.changePct)}</span>
+        </Link>
+      ))}
+    </div>
   );
 }
 

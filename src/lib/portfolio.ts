@@ -98,6 +98,8 @@ export interface ValuedPosition extends Position {
   pnlPct: number | null;
   weight: number | null;
   changePct: number | null;
+  /** Cuánto ganó o perdió hoy (según la variación diaria de la cotización). */
+  dayChange: number | null;
   priceSource: "live" | "document" | "none";
 }
 
@@ -111,6 +113,9 @@ export interface Valuation {
   unrealizedPct: number | null;
   realized: number;
   byAssetType: { key: AssetType; value: number; weight: number }[];
+  /** Variación de hoy de las posiciones con cotización en vivo (null si no hay). */
+  dayChange: number | null;
+  dayChangePct: number | null;
 }
 
 export function value(state: PortfolioState, quotes: Record<string, Quote | undefined>): Valuation {
@@ -124,6 +129,7 @@ export function value(state: PortfolioState, quotes: Record<string, Quote | unde
       pnlPct: pnl != null && p.costBasis ? pnl / p.costBasis : null,
       weight: null,
       changePct: q?.changePct ?? null,
+      dayChange: v != null && q?.changePct != null && q.changePct > -1 ? v - v / (1 + q.changePct) : null,
       priceSource: q ? "live" : price != null ? "document" : "none",
     };
   });
@@ -141,7 +147,10 @@ export function value(state: PortfolioState, quotes: Record<string, Quote | unde
   if (state.cash) groups.set("cash", (groups.get("cash") ?? 0) + state.cash);
   const byAssetType = [...groups].map(([key, v]) => ({ key, value: v, weight: total ? v / total : 0 })).sort((a, b) => b.value - a.value);
 
-  return { positions: rows, cash: state.cash, invested, total, cost, unrealized, unrealizedPct: costWith ? unrealized / costWith : null, realized: state.realized, byAssetType };
+  const moved = rows.filter((r) => r.dayChange != null);
+  const dayChange = moved.length ? moved.reduce((s, r) => s + r.dayChange!, 0) : null;
+  const dayChangePct = dayChange != null && total - dayChange ? dayChange / (total - dayChange) : null;
+  return { positions: rows, cash: state.cash, invested, total, cost, unrealized, unrealizedPct: costWith ? unrealized / costWith : null, realized: state.realized, byAssetType, dayChange, dayChangePct };
 }
 
 /** Aportes netos: lo que entró menos lo que salió de la cuenta. */

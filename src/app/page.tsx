@@ -6,6 +6,7 @@ import { ASSET_TYPE_LABEL } from "@/lib/model";
 import { createClient } from "@/lib/supabase/server";
 import { Clock, Plus, User } from "@/components/icons";
 import { colorFor } from "@/components/colors";
+import { PrivacyToggle } from "@/components/Privacy";
 
 export const metadata = { title: "Mis carteras" };
 
@@ -17,6 +18,16 @@ export default async function Home() {
   const withData = views.filter((v) => v.valuation.total > 0);
   const byCurrency = new Map<string, number>();
   withData.forEach((v) => byCurrency.set(v.portfolio.base_currency, (byCurrency.get(v.portfolio.base_currency) ?? 0) + v.valuation.total));
+  // Variación de hoy sumando todas las carteras (por moneda).
+  const todayBy = new Map<string, { change: number; prev: number }>();
+  withData.forEach((v) => {
+    if (v.valuation.dayChange == null) return;
+    const cur = v.portfolio.base_currency;
+    const t = todayBy.get(cur) ?? { change: 0, prev: 0 };
+    t.change += v.valuation.dayChange;
+    t.prev += v.valuation.total - v.valuation.dayChange;
+    todayBy.set(cur, t);
+  });
   const stale = views.filter((v) => v.daysSinceDocument != null && v.daysSinceDocument > 14);
   const name = (user?.user_metadata?.name as string | undefined) || user?.email?.split("@")[0] || "";
 
@@ -27,13 +38,38 @@ export default async function Home() {
           <span className="small muted">Hola,</span>
           <span style={{ fontFamily: "var(--display)", fontSize: 24, fontWeight: 600 }}>{name}</span>
         </div>
-        <form action={signOut}><button className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión"><User size={20} /></button></form>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <PrivacyToggle />
+          <form action={signOut}><button className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión"><User size={20} /></button></form>
+        </div>
       </header>
 
       <section className="card dark stack-sm" style={{ padding: 22, borderRadius: 20 }}>
         <span className="label muted">Patrimonio total</span>
         {byCurrency.size === 0 && <span className="big">—</span>}
-        {[...byCurrency].map(([cur, total]) => <span key={cur} className="big">{money(total, cur)}</span>)}
+        {[...byCurrency].map(([cur, total]) => {
+          const t = todayBy.get(cur);
+          return (
+            <div key={cur} className="stack-sm" style={{ gap: 4 }}>
+              <span className="big">{money(total, cur)}</span>
+              {t && <span className={`small strong ${tone(t.change)}`} style={{ color: t.change > 0 ? "#4ade80" : t.change < 0 ? "#f87171" : undefined }}>Hoy {moneySigned(t.change, cur)} ({pct(t.prev ? t.change / t.prev : null)})</span>}
+            </div>
+          );
+        })}
+        {withData.length > 1 && [...byCurrency].map(([cur, total]) => (
+          <div key={`mix-${cur}`} className="stack-sm" style={{ gap: 6, marginTop: 6 }}>
+            <div className="bar thin" aria-hidden="true" style={{ background: "rgba(255,255,255,.12)" }}>
+              {withData.filter((v) => v.portfolio.base_currency === cur).map((v, i) => <div key={v.portfolio.id} style={{ width: `${(v.valuation.total / total) * 100}%`, background: ["#93c5fd", "#fcd34d", "#86efac", "#f9a8d4", "#c4b5fd"][i % 5] }} />)}
+            </div>
+            <div className="xs" style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", opacity: 0.85 }}>
+              {withData.filter((v) => v.portfolio.base_currency === cur).map((v, i) => (
+                <span key={v.portfolio.id} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <i className="dot" style={{ background: ["#93c5fd", "#fcd34d", "#86efac", "#f9a8d4", "#c4b5fd"][i % 5] }} />{v.portfolio.name} {pct(v.valuation.total / total, false)}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
         <span className="small muted">{withData.length} {withData.length === 1 ? "cartera" : "carteras"} con datos{views.some((v) => v.hasLivePrices) ? " · precios en vivo" : ""}</span>
       </section>
 
@@ -57,6 +93,9 @@ export default async function Home() {
               <div className="bar thin" aria-label="Composición">
                 {v.valuation.byAssetType.map((g) => <div key={g.key} title={ASSET_TYPE_LABEL[g.key]} style={{ width: `${g.weight * 100}%`, background: colorFor(g.key) }} />)}
               </div>
+            )}
+            {v.valuation.dayChange != null && (
+              <div className="row small"><span className="muted">Hoy</span><span className={`strong ${tone(v.valuation.dayChange)}`}>{moneySigned(v.valuation.dayChange, v.portfolio.base_currency)} ({pct(v.valuation.dayChangePct)})</span></div>
             )}
             {v.net != null && (
               <div className="row small"><span className="muted">vs aportes</span><span className={`strong ${tone(v.net)}`}>{moneySigned(v.net, v.portfolio.base_currency)} ({pct(v.netPct)})</span></div>

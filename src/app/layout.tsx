@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { PrivacyMask } from "@/components/Privacy";
 
 export const metadata: Metadata = {
   title: { default: "Carteras", template: "%s · Carteras" },
@@ -25,6 +26,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <div className="app">{children}</div>
+        <PrivacyMask />
       </body>
     </html>
   );
