@@ -132,3 +132,47 @@ export function reconstruct(
   }
   return pts;
 }
+
+export interface PositionPoint { date: string; value: number; price: number; quantity: number }
+
+/**
+ * Evolución de una sola posición: cantidad que había cada día (deshaciendo sus
+ * compras y ventas desde hoy hacia atrás) por el precio de cierre de ese día.
+ * Las cantidades quedan en "acciones de hoy" porque los precios vienen
+ * ajustados por splits.
+ */
+export function positionHistory(
+  currentQty: number,
+  txs: Transaction[],
+  dates: string[],
+  series: Series | undefined,
+  fallbackPrice: number | null,
+): PositionPoint[] {
+  const own = txs.filter((t) => QTY_SIGN[t.type]).sort((a, b) => b.date.localeCompare(a.date));
+  const splitFactorAfter = (date: string) => {
+    let f = 1;
+    const splits = own.filter((x) => x.type === "split" && x.date > date && x.quantity).sort((a, b) => a.date.localeCompare(b.date));
+    let shares = own.filter((x) => x.date <= (splits[0]?.date ?? date) && x.type !== "split").reduce((s, x) => s + QTY_SIGN[x.type]! * (x.quantity ?? 0), 0);
+    for (const sp of splits) if (shares > 0) { const k = (shares + sp.quantity!) / shares; f *= k; shares *= k; }
+    return f;
+  };
+  let qty = currentQty;
+  let i = 0;
+  let lastPrice = fallbackPrice;
+  const out: PositionPoint[] = [];
+  for (const date of [...new Set(dates)].sort((a, b) => b.localeCompare(a))) {
+    while (i < own.length && own[i].date > date) {
+      const t = own[i++];
+      if (t.type === "split" || !t.quantity) continue;
+      qty -= QTY_SIGN[t.type]! * t.quantity * splitFactorAfter(t.date);
+    }
+    const p = closeOn(series, date) ?? lastPrice;
+    if (p == null) continue;
+    lastPrice = p;
+    out.push({ date, value: Math.max(0, qty) * p, price: p, quantity: Math.max(0, qty) });
+  }
+  out.reverse();
+  // Antes de la primera compra no había posición: se deja un solo punto en cero.
+  const first = out.findIndex((p) => p.quantity > 1e-9);
+  return first > 0 ? out.slice(first - 1) : out;
+}

@@ -6,6 +6,7 @@ import { ASSET_TYPE_LABEL, type AssetType } from "@/lib/model";
 import type { ValuedPosition } from "@/lib/portfolio";
 import { money, moneySigned, pct, price, qty, tone } from "@/lib/format";
 import { colorFor } from "./colors";
+import PositionChart from "./PositionChart";
 
 type Sort = "value" | "pct_asc" | "pct_desc" | "weight" | "az";
 
@@ -110,6 +111,9 @@ function Detail({ p, currency, portfolioId, note, trades }: { p: ValuedPosition;
   const [pending, start] = useTransition();
   return (
     <div className="stack-sm" style={{ gap: 10 }}>
+      <div style={{ paddingTop: 10, borderTop: "1px solid var(--line-soft)" }}>
+        <PositionChart portfolioId={portfolioId} symbol={p.symbol} currency={currency} />
+      </div>
       <div className="grid3" style={{ paddingTop: 10, borderTop: "1px solid var(--line-soft)", fontSize: 12 }}>
         <div className="stack-sm" style={{ gap: 2 }}><span className="muted">Precio prom.</span><span className="strong num">{p.costBasis != null && p.quantity ? price(p.costBasis / p.quantity, currency) : "—"}</span></div>
         <div className="stack-sm" style={{ gap: 2 }}><span className="muted">Costo</span><span className="strong num">{money(p.costBasis, currency)}</span></div>

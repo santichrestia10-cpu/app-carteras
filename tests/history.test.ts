@@ -37,3 +37,22 @@ describe("evolución reconstruida", () => {
     expect(closeOn([{ date: "2026-11-01", close: 10 }], "2026-11-23")).toBeNull();
   });
 });
+
+describe("evolución de una posición", () => {
+  it("deshace compras, ventas y splits", async () => {
+    const { positionHistory } = await import("../src/lib/history");
+    const txs: Transaction[] = [
+      { date: "2026-01-05", type: "buy", symbol: "AAA", quantity: 10, price: 100, amount: -1000 },
+      { date: "2026-02-10", type: "split", symbol: "AAA", quantity: 10, amount: 0 },
+      { date: "2026-03-02", type: "sell", symbol: "AAA", quantity: 5, price: 60, amount: 300 },
+    ];
+    const series = [{ date: "2026-01-02", close: 48 }, { date: "2026-01-09", close: 50 }, { date: "2026-02-13", close: 55 }, { date: "2026-03-06", close: 60 }];
+    const pts = positionHistory(15, txs, ["2026-01-02", "2026-01-09", "2026-02-13", "2026-03-06"], series, null);
+    const by = Object.fromEntries(pts.map((p) => [p.date, p]));
+    expect(by["2026-03-06"].quantity).toBe(15);
+    expect(by["2026-02-13"].quantity).toBe(20);
+    expect(by["2026-01-09"].quantity).toBe(20); // 10 compradas = 20 de hoy (split 2:1)
+    expect(by["2026-01-09"].value).toBe(1000);
+    expect(by["2026-01-02"].quantity).toBe(0);
+  });
+});
