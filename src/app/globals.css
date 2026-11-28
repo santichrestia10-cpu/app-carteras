@@ -19,6 +19,7 @@
   --accent-soft-2: #e0e7ff;
   --ink-soft: #374151;
   --hero: #0e1726;
+  --hero-line: #0e1726;
   --solid: #0e1726;
   --on-solid: #ffffff;
   --logo-bg: #0e1726;
@@ -56,7 +57,8 @@ html[data-theme="dark"] {
   --on-accent: #0b1530;
   --accent-soft-2: #243863;
   --ink-soft: #c6cedb;
-  --hero: #1b2742;
+  --hero: #22315a;
+  --hero-line: #33477c;
   --solid: #e8ecf3;
   --on-solid: #0b111c;
   --logo-bg: #24324f;
@@ -91,7 +93,7 @@ h1, h2, h3 { margin: 0; }
 .icon-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
-.card.dark { background: var(--hero); color: #fff; border-color: var(--hero); }
+.card.dark { background: var(--hero); color: #fff; border-color: var(--hero-line); }
 .card.dark .muted { color: #b8c0cc; }
 .card.selected { border: 1.5px solid var(--accent); }
 .card-link { text-decoration: none; color: inherit; display: block; }
@@ -331,6 +333,10 @@ html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55),
 .theme-swatch i::after { width: 60%; opacity: 0.55; }
 .theme-swatch .l { background: #f4f5f7; } .theme-swatch .l::before, .theme-swatch .l::after { background: #0e1726; }
 .theme-swatch .d { background: #0b111c; } .theme-swatch .d::before, .theme-swatch .d::after { background: #e8ecf3; }
+
+/* Inicio en oscuro: las carteras van sin relleno (solo borde) para que el patrimonio, que sí es un bloque lleno, se distinga. */
+html[data-theme="dark"] .home-main .card { background: transparent; }
+html[data-theme="dark"] .home-main .card-link:hover { border-color: var(--muted); }
 
 /* ---------- Estructura por pantalla (en el celular todo va en una columna) ---------- */
 .home-grid, .home-side, .home-main, .dash, .dash-main, .dash-side, .sum-grid { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
