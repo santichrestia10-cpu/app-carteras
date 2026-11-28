@@ -11,8 +11,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  // Oscuro de entrada; si la persona eligió otro tema, el script de <head> lo corrige.
-  themeColor: THEME_BG.dark,
+  // Oscuro, salvo que el dispositivo esté en claro; si la persona fijó un tema, el script de <head> lo corrige.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_BG.light },
+    { color: THEME_BG.dark },
+  ],
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -20,8 +23,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    // La página sale oscura del servidor; el script de abajo cambia data-theme antes de que React arranque
-    // si la persona eligió otro tema: por eso suppressHydrationWarning.
+    // La página sale oscura del servidor; el script de abajo la pasa a clara antes de que React arranque
+    // si el dispositivo está en claro o la persona lo eligió: por eso suppressHydrationWarning.
     <html lang="es" data-theme="dark" suppressHydrationWarning>
       <head>
         {/* Modo claro u oscuro antes del primer pintado (ver src/lib/theme.ts) */}
