@@ -17,8 +17,19 @@ export function canonSymbol(symbol: string): string {
 const TRADES = new Set(["buy", "sell"]);
 const groupKey = (t: Transaction) => `${t.date}|${t.type}|${canonSymbol(t.symbol ?? "")}`;
 const total = (rows: Transaction[]) => rows.reduce((s, t) => s + (t.amount ?? 0), 0);
-/** Mismo importe, salvo redondeos (5 centavos o 0,1%). */
-const same = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.05, 0.001 * Math.max(Math.abs(a), Math.abs(b)));
+/**
+ * Mismo total, salvo redondeos o una comisión informada de otra forma (5 centavos o 0,5%).
+ * Si los dos lados traen todas las cantidades, también tienen que coincidir (2%).
+ */
+function same(a: Transaction[], b: Transaction[]): boolean {
+  const ta = total(a), tb = total(b);
+  if (Math.abs(ta - tb) > Math.max(0.05, 0.005 * Math.max(Math.abs(ta), Math.abs(tb)))) return false;
+  if (a.every((t) => t.quantity) && b.every((t) => t.quantity)) {
+    const qa = a.reduce((s, t) => s + t.quantity!, 0), qb = b.reduce((s, t) => s + t.quantity!, 0);
+    if (Math.abs(qa - qb) > 0.02 * Math.max(qa, qb)) return false;
+  }
+  return true;
+}
 const isTrade = (t: Transaction) => TRADES.has(t.type) && Boolean(t.symbol) && t.amount != null;
 
 function groups(list: Transaction[]): Map<string, Transaction[]> {
@@ -43,7 +54,7 @@ export function dedupeAcrossDocuments(lists: Transaction[][]): { lists: Transact
     const withQty = (rows: Transaction[]) => rows.filter((t) => t.quantity).length / rows.length;
     const keeper = [...present].sort((a, b) => a.rows.length - b.rows.length || withQty(b.rows) - withQty(a.rows) || a.i - b.i)[0];
     for (const other of present) {
-      if (other === keeper || !same(total(other.rows), total(keeper.rows))) continue;
+      if (other === keeper || !same(other.rows, keeper.rows)) continue;
       other.rows.forEach((t) => drop[other.i].add(t));
     }
   }
@@ -59,7 +70,7 @@ export function alreadyStored(fresh: Transaction[], existing: Transaction[]): Se
   const out = new Set<Transaction>();
   for (const [key, rows] of groups(fresh)) {
     const prev = known.get(key);
-    if (prev && same(total(rows), total(prev))) rows.forEach((t) => out.add(t));
+    if (prev && same(rows, prev)) rows.forEach((t) => out.add(t));
   }
   return out;
 }

@@ -99,4 +99,22 @@ describe("misma operación en dos reportes y traspasos internos", () => {
     const r = markInternalTransfers([tx("2026-04-01", "deposit", 5000), tx("2026-04-01", "withdrawal", -1000), tx("2026-04-02", "withdrawal", -5000)]);
     expect(r.pairs).toBe(0);
   });
+  it("la comisión informada aparte no impide reconocer la misma operación", () => {
+    // El extracto trae la compra sin la comisión (6.000) y el historial con ella (6.010,80, en tres tramos).
+    const a = doc("extracto.pdf", "holdings", [tx("2026-04-01", "buy", -6000, "BTC.USD-PAXOS", 0.0876)]);
+    const b = doc("historial.pdf", "transactions", [tx("2026-04-01", "buy", -321.73, "BTC", null), tx("2026-04-01", "buy", -1371.39, "BTC", 0.02), tx("2026-04-01", "buy", -4317.68, "BTC", 0.06)]);
+    expect(mergeDocuments([a, b]).transactions).toHaveLength(1);
+  });
+
+  it("la lectura con IA suma la comisión al importe cuando vino aparte", async () => {
+    const { sanitize } = await import("../src/lib/import/ai");
+    const r = sanitize({ kind: "transactions", transactions: [
+      { date: "2026-04-01", type: "buy", symbol: "BTC", quantity: 0.0876, price: 68493.15, fees: -10.8, amount: -6000, description: "buy" },
+      { date: "2026-05-02", type: "sell", symbol: "AAPL", quantity: 10, price: 200, fees: 1, amount: 2000 },
+      { date: "2026-03-30", type: "buy", symbol: "MELI", quantity: 1.848, price: 1623.36, fees: 1, amount: -3000.97 },
+    ] });
+    expect(r.data.transactions.map((t) => t.amount)).toEqual([-6010.8, 1999, -3000.97]);
+    expect(r.data.transactions[0].description).toBeNull();
+    expect(r.data.transactions[0].fees).toBe(10.8);
+  });
 });

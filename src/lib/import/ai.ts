@@ -79,6 +79,10 @@ Reglas:
 - En brokers argentinos, una "Renta" o "Dividendo" con importe negativo en otra moneda es una retención: type "tax".
 - Si el documento informa un tipo de cambio (ej. "TC USD MEP"), anotalo en warnings con su valor.
 - Anotá en warnings todo lo que no estés seguro de haber leído bien.
+- "amount" es SIEMPRE el efecto final en el efectivo: en una compra, el valor de lo comprado MÁS la comisión, en negativo;
+  en una venta, lo cobrado MENOS la comisión. Si el documento muestra por separado el producto y la comisión, sumalos en
+  "amount" y poné la comisión también en "fees".
+- "description" en español y corta (ej. "Compra MELI", "Dividendo MSFT"); nunca el nombre del tipo en inglés.
 - Criptomonedas: usá el ticker base como symbol (BTC, ETH), no el par ("BTC.USD-PAXOS" → "BTC"), con la cantidad
   con todos los decimales que muestre el documento.
 - Si el documento muestra el total de una orden y también sus ejecuciones parciales, cargá solo el total de la orden.
@@ -277,10 +281,20 @@ export function sanitize(raw: Record<string, unknown>): AiResult {
     const date = dateOf(x?.date);
     if (!date) { dropped++; continue; }
     const q = numOf(x.quantity);
+    const type = (TX_TYPES as readonly string[]).includes(x.type as string) ? (x.type as TxType) : "other";
+    const price = numOf(x.price), fees = numOf(x.fees);
+    let amount = numOf(x.amount);
+    // Si el importe vino sin la comisión (es exactamente cantidad × precio), se la suma:
+    // el importe guardado es siempre lo que entró o salió del efectivo.
+    if ((type === "buy" || type === "sell") && amount != null && q && price && fees && Math.abs(fees) > 0.004) {
+      const gross = Math.abs(q) * price;
+      if (Math.abs(Math.abs(amount) - gross) <= Math.max(0.02, 0.0002 * gross)) amount = type === "buy" ? -(gross + Math.abs(fees)) : gross - Math.abs(fees);
+    }
+    const desc = strOf(x.description)?.slice(0, 300) ?? null;
     transactions.push({
-      date, type: (TX_TYPES as readonly string[]).includes(x.type as string) ? (x.type as TxType) : "other",
-      symbol: strOf(x.symbol)?.toUpperCase() ?? null, quantity: q ? Math.abs(q) : null,
-      price: numOf(x.price), fees: numOf(x.fees), amount: numOf(x.amount), currency: strOf(x.currency), description: strOf(x.description)?.slice(0, 300) ?? null,
+      date, type, symbol: strOf(x.symbol)?.toUpperCase() ?? null, quantity: q ? Math.abs(q) : null,
+      price, fees: fees != null ? Math.abs(fees) : null, amount: amount != null ? Math.round(amount * 100) / 100 : null, currency: strOf(x.currency),
+      description: desc && !(TX_TYPES as readonly string[]).includes(desc.toLowerCase()) ? desc : null,
     });
   }
   const kinds = ["holdings", "transactions", "gains", "statement", "unknown"];

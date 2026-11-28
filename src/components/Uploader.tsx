@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DOCUMENT_KIND_LABEL, type CanonicalImport, type HistoryPoint } from "@/lib/model";
+import { DOCUMENT_KIND_LABEL, TX_TYPE_LABEL, type CanonicalImport, type HistoryPoint } from "@/lib/model";
 import type { DocSummary } from "@/lib/importService";
 import type { Issue, Reconciliation } from "@/lib/reconcile";
 import { describeIssue } from "@/lib/reconcile";
@@ -337,7 +337,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
               <summary className="small strong" style={{ cursor: "pointer" }}>Ver movimientos nuevos ({ready.reconciliation.newTransactions.length})</summary>
               <div className="stack-sm" style={{ marginTop: 10 }}>
                 {ready.reconciliation.newTransactions.slice(0, 300).map((t, k) => (
-                  <div key={k} className="row xs"><span className="ellipsis">{date(t.date)} · {t.symbol ?? ""} {t.description ?? t.type}</span><span className="num" style={{ flex: "none" }}>{money(t.amount, currency, 2)}</span></div>
+                  <div key={k} className="row xs"><span className="ellipsis">{date(t.date)} · {t.symbol ?? ""} {t.description ?? TX_TYPE_LABEL[t.type]}</span><span className="num" style={{ flex: "none" }}>{money(t.amount, currency, 2)}</span></div>
                 ))}
               </div>
             </details>
