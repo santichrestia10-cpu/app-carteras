@@ -344,6 +344,28 @@ html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55),
 html[data-theme="dark"] .home-main .card { background: transparent; }
 html[data-theme="dark"] .home-main .card-link:hover { border-color: var(--muted); }
 
+/* Posiciones: en el celular, tarjetas; en la compu, tabla (ver el bloque de escritorio) */
+.pos-tools { display: flex; flex-direction: column; gap: 16px; }
+.pos-table { display: none; }
+.th-sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.th-sort:hover { color: var(--ink); }
+.th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.th-arrow { display: inline-block; width: 10px; color: var(--accent); }
+th[aria-sort] .th-sort { color: var(--ink); font-weight: 600; }
+.pos-row { cursor: pointer; }
+.pos-row:hover td, .pos-row.open td { background: var(--hover); }
+.pos-row.open td { border-bottom-color: transparent; }
+.pos-name { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.pos-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.pos-name b { font-family: var(--display); font-size: 15px; font-weight: 600; }
+.pos-detail-row td { text-align: left !important; white-space: normal; padding: 6px 16px 20px !important; background: var(--hover); }
+.pos-detail { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px 28px; align-items: start; }
+.pos-sub { max-width: 190px; }
+.pos-weight { width: 44px; }
+.pos-detail > .pos-detail-chart { grid-row: 1 / span 3; }
+.pos-detail > :not(.pos-detail-chart) { grid-column: 2; }
+.table tfoot td { border-bottom: 0; border-top: 1px solid var(--line); background: var(--surface); }
+
 /* ---------- Estructura por pantalla (en el celular todo va en una columna) ---------- */
 .home-grid, .home-side, .home-main, .dash, .dash-main, .dash-side, .sum-grid { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .sum-side, .sum-main { display: contents; }
@@ -411,6 +433,22 @@ html[data-theme="dark"] .home-main .card-link:hover { border-color: var(--muted)
   .table th, .table td { padding: 11px 16px; }
   .table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
   .table-tall { max-height: 560px; }
+
+  /* Posiciones en tabla; buscador y filtros en una fila */
+  .pos-table { display: block; }
+  .pos-table .table { font-size: 13.5px; }
+  .pos-table .table th, .pos-table .table td { padding: 11px 12px; }
+  .pos-table .table th:first-child, .pos-table .table td:first-child { padding-left: 18px; }
+  .pos-table .table th:last-child, .pos-table .table td:last-child { padding-right: 18px; }
+  /* Ventanas de compu angostas: se achica lo accesorio para que la tabla entre sin desplazarse */
+  @media (max-width: 1279px) {
+    .pos-table .table th, .pos-table .table td { padding: 10px 8px; }
+    .pos-sub { max-width: 150px; }
+    .pos-weight { display: none; }
+  }
+  .cards-grid.pos-cards, .pos-sort { display: none; }
+  .pos-tools { flex-direction: row; align-items: flex-end; gap: 20px; }
+  .pos-tools > .input { width: 320px; flex: none; }
 
   /* Las hojas que suben desde abajo en el celular acá son ventanas centradas */
   .sheet { margin: auto; border-radius: 20px; max-width: 520px; box-shadow: 0 20px 60px rgba(14, 23, 38, 0.25); }
