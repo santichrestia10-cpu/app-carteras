@@ -7,6 +7,10 @@ import { Clock, Plus, User } from "@/components/icons";
 import { colorFor } from "@/components/colors";
 import { PrivacyToggle } from "@/components/Privacy";
 import SegBar from "@/components/SegBar";
+import SummaryPicker from "@/components/SummaryPicker";
+
+/** Hasta cuántas carteras se muestra un botón por cartera en la tarjeta del resumen con IA. */
+const AI_CHIPS = 3;
 
 export const metadata = { title: "Mis carteras" };
 
@@ -86,9 +90,12 @@ export default async function Home() {
             </div>
           </div>
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, opacity: 0.9 }}>Lo importante de tus inversiones en un minuto, para leer acá o descargar en PDF.</p>
-          <nav className="ai-chips" aria-label="Generar el resumen de">
+          {/* Hasta AI_CHIPS carteras, un botón por cartera. Con más, en la compu pasan a un desplegable para que
+              la tarjeta no crezca; en el celular siguen como una fila que se desliza. */}
+          <nav className={`ai-chips${withData.length > AI_CHIPS ? " many" : ""}`} aria-label="Generar el resumen de">
             {withData.length > 1 && <Link href="/resumen?de=todo" className="ai-chip main">Todo el patrimonio <span aria-hidden="true">→</span></Link>}
-            {withData.map((v) => <Link key={v.portfolio.id} href={`/resumen?de=${v.portfolio.id}`} className={`ai-chip${withData.length === 1 ? " main" : ""}`}>{v.portfolio.name}</Link>)}
+            {withData.map((v) => <Link key={v.portfolio.id} href={`/resumen?de=${v.portfolio.id}`} className={`ai-chip${withData.length === 1 ? " main" : " one"}`}>{v.portfolio.name}</Link>)}
+            {withData.length > AI_CHIPS && <SummaryPicker options={withData.map((v) => ({ id: v.portfolio.id, name: v.portfolio.name }))} />}
           </nav>
         </section>
       )}

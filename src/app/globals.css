@@ -316,6 +316,12 @@ html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55),
 .ai-chip:hover { background: rgba(255, 255, 255, 0.22); }
 .ai-chip.main { background: #fff; border-color: #fff; color: #312e81; font-weight: 600; }
 .ai-chip.main:hover { background: #eef2ff; }
+/* Con muchas carteras: desplegable (solo en la compu; en el celular quedan los botones en fila) */
+.ai-pick { display: none; }
+.ai-select { height: 42px; border-radius: 999px; font-size: 13.5px; font-weight: 500; color: #fff; background-color: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.3);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") !important; }
+.ai-select.sel-btn { color: #fff; }
+.ai-select.sel-btn:hover:not(:disabled), .ai-select.sel-btn[data-open] { border-color: rgba(255, 255, 255, 0.6); background-color: rgba(255, 255, 255, 0.2); }
 
 /* Órdenes detectadas al cargar documentos */
 .order-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
@@ -385,6 +391,8 @@ html[data-theme="dark"] .home-main .card-link:hover { border-color: var(--muted)
   .home-side > .card.dark .bar.thin { height: 10px; border-radius: 5px; }
   .home-side > .ai-card { min-height: 340px; justify-content: space-between; padding: 24px; }
   .home-side > .ai-card .ai-chip.main { flex-basis: 100%; justify-content: center; height: 44px; }
+  .home-side .ai-chips.many .ai-chip.one { display: none; }
+  .home-side .ai-chips.many .ai-pick { display: block; flex-basis: 100%; }
   .home-main .cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
   /* Cartera y evolución: lo principal a la izquierda, el detalle a la derecha */
