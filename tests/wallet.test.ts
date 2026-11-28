@@ -3,8 +3,9 @@ import { mergeDocuments } from "../src/lib/import/pipeline";
 import { detectWallet, dropMirroredCash, normalizeWallet } from "../src/lib/import/wallet";
 import { buildState } from "../src/lib/portfolio";
 import { continuityIssues, describeIssue, reconcile } from "../src/lib/reconcile";
+import { settle } from "../src/lib/import/settle";
 import { txKey } from "../src/lib/keys";
-import type { Holding, ParsedDocument, Transaction } from "../src/lib/model";
+import type { HistoryPoint, Holding, ParsedDocument, Transaction } from "../src/lib/model";
 
 const FUND = "MERCADO FONDO";
 const doc = (fileName: string, kind: ParsedDocument["kind"], asOf: string, transactions: Transaction[], holdings: Holding[] = [], cash: number | null = null): ParsedDocument =>
@@ -41,13 +42,14 @@ const q2 = () => doc("final_balance_t2.pdf", "statement", "2026-06-30", [
   row("2026-05-04", "buy", "Suscripción de cuotapartes", -8000, 380),
 ], [], (1247.41 - 240 + 380 + 500) * (8000 / 380));
 
+/** Lo mismo que hace la app al combinar una carga en una cartera vacía. */
 const run = (docs: ParsedDocument[]) => {
   dropMirroredCash(docs);
   const wallet = normalizeWallet(docs);
   const batch = mergeDocuments(docs);
-  const start = batch.holdings.length && batch.asOf ? { asOf: batch.asOf, holdings: batch.holdings } : null;
-  const issues = continuityIssues(start, batch.transactions, (wallet?.checkpoints ?? []).map((c) => ({ symbol: wallet!.symbol, date: c.date, quantity: c.quantity })));
-  return { wallet, batch, issues, docs };
+  const history: HistoryPoint[] = [];
+  const { rec, notes } = settle({ batch, wallet, prev: null, keys: new Set(), stored: [], history });
+  return { wallet, batch, issues: rec.issues, docs, notes, history, fresh: rec.newTransactions };
 };
 const count = (txs: Transaction[], type: Transaction["type"]) => txs.filter((t) => t.type === type).length;
 
@@ -63,26 +65,35 @@ describe("billetera con todo en un fondo (Mercado Pago)", () => {
   });
 
   it("lleva suscripciones y rescates a una sola forma, sin los rendimientos diarios", () => {
-    const { batch, issues, docs } = run([letter(), q1()]);
+    const { batch, issues, docs, history, fresh } = run([letter(), q1()]);
     expect(count(batch.transactions, "interest")).toBe(0);
-    expect(count(batch.transactions, "deposit")).toBe(1);
-    expect(count(batch.transactions, "buy")).toBe(1);
+    // El saldo de la carta entra como aporte inicial, más el ingreso del trimestre.
+    expect(count(batch.transactions, "deposit")).toBe(2);
+    expect(count(batch.transactions, "buy")).toBe(2);
+    expect(batch.transactions[0]).toMatchObject({ date: "2025-12-31", type: "deposit", amount: 20000, description: "Saldo inicial" });
     // Dos rescates iguales el mismo día son dos pagos distintos: se conservan los dos.
     expect(count(batch.transactions, "sell")).toBe(3);
     expect(count(batch.transactions, "withdrawal")).toBe(3);
-    const buy = batch.transactions.find((t) => t.type === "buy")!;
+    const buy = batch.transactions.find((t) => t.type === "buy" && t.date === "2026-01-10")!;
     expect(buy).toMatchObject({ symbol: FUND, quantity: 495.05, amount: -10000 });
-    expect(batch.transactions.find((t) => t.type === "deposit")!.amount).toBe(10000);
     // Cada operación entra y sale por el mismo importe: el efectivo de la cartera queda en cero.
     expect(batch.transactions.reduce((s, t) => s + (t.amount ?? 0), 0)).toBeCloseTo(0, 6);
-    // El "dinero disponible" no se suma al fondo.
-    expect(batch.holdings).toHaveLength(1);
-    expect(batch.cash).toBe(0);
     expect(docs[1].warnings.join(" ")).toMatch(/Rendimientos diarios \(2 líneas/);
     expect(issues).toEqual([]);
-    const st = buildState({ asOf: batch.asOf!, holdings: batch.holdings }, batch.transactions);
+    expect(fresh).toHaveLength(batch.transactions.length);
+    // El corte es el último saldo que informa el documento; la carta queda como historial.
+    expect(batch.asOf).toBe("2026-03-31");
+    expect(batch.holdings).toHaveLength(1);
+    expect(batch.holdings[0]).toMatchObject({ symbol: FUND, assetType: "fund" });
+    expect(batch.holdings[0].marketValue).toBeCloseTo(25300, 0);
+    expect(batch.cash).toBe(0);
+    expect(history).toEqual([{ asOf: "2025-12-31", total: 20000, cash: 0 }]);
+    // Sin corte, los movimientos solos reconstruyen la misma posición.
+    const st = buildState(null, batch.transactions);
     expect(st.positions[0].quantity).toBeCloseTo(1000 - 99.5 + 495.05 - 74.07 * 2, 6);
     expect(st.cash).toBeCloseTo(0, 6);
+    // Costo: saldo inicial + ingreso − lo rescatado al costo promedio.
+    expect(batch.holdings[0].costBasis).toBeCloseTo(st.positions[0].costBasis!, 6);
   });
 
   it("un reporte anual y uno trimestral que se pisan dan lo mismo que uno solo", () => {
@@ -100,6 +111,19 @@ describe("billetera con todo en un fondo (Mercado Pago)", () => {
     expect(gap.found - gap.expected).toBeCloseTo(500, 0);
     expect(gap.amount).toBeCloseTo(500 * (8000 / 380), -1);
     expect(describeIssue(gap)).toMatch(/faltan ingresos por unos .* entre el 31\/03\/2026 y el 30\/06\/2026/);
+  });
+
+  it("una fila leída dos veces que impide cerrar con el saldo se descarta sola", () => {
+    const dup = q1();
+    dup.data.transactions.push(row("2026-01-10", "deposit", "Suscripción a fondo", 10000, 495.05));
+    const { batch, issues, notes } = run([letter(), dup]);
+    expect(issues).toEqual([]);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/operación repetida del 10\/01\/2026/);
+    expect(count(batch.transactions, "buy")).toBe(2);
+    expect(count(batch.transactions, "deposit")).toBe(2);
+    // Los dos rescates iguales del 15/01 siguen: con ellos sí cierra.
+    expect(count(batch.transactions, "sell")).toBe(3);
   });
 
   it("la carta de saldos sola no duplica el dinero disponible", () => {

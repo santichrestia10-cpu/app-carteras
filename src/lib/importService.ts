@@ -15,8 +15,9 @@ import { convertImport, foreignCurrencies } from "./fx";
 import { rateFunction } from "./fxRates";
 import { benchmarkValue, buildState, netContributions, value } from "./portfolio";
 import { getCloses } from "./prices";
-import { cashAdjustment, continuityIssues, reconcile, splitTransaction, storedCount, storedKey, type PreviousState } from "./reconcile";
+import { cashAdjustment, reconcile, splitTransaction, storedCount, storedKey, type PreviousState } from "./reconcile";
 import { dropMirroredCash, normalizeWallet } from "./import/wallet";
+import { settle } from "./import/settle";
 import { toHolding, toTx } from "./data";
 import { z } from "zod";
 
@@ -178,10 +179,7 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
   const batch = mergeDocuments(docs);
   const history = docs.flatMap((d) => d.history ?? []);
   const { prev, keys, txs: stored } = await previousState(db, portfolioId);
-  const rec = reconcile(prev, keys, batch, stored);
-  // ¿Los movimientos cierran? Se parte del último corte guardado o, si no hay, del de esta carga.
-  const start = prev ? { asOf: prev.asOf, holdings: prev.holdings } : batch.holdings.length && batch.asOf ? { asOf: batch.asOf, holdings: batch.holdings } : null;
-  rec.issues.push(...continuityIssues(start, rec.newTransactions, (wallet?.checkpoints ?? []).map((c) => ({ symbol: wallet!.symbol, date: c.date, quantity: c.quantity }))));
+  const { rec, notes } = settle({ batch, wallet, prev, keys, stored, history });
   // Valor con los movimientos posteriores al corte ya aplicados (el corte puede ser viejo).
   const lastTx = batch.asOf ? batch.transactions.filter((t) => t.date > batch.asOf!).map((t) => t.date).sort().at(-1) : undefined;
   const projected = batch.holdings.length && batch.asOf && lastTx
@@ -207,6 +205,8 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
     total,
     projected,
     wallet: wallet ? { symbol: wallet.symbol } : null,
+    /** Ajustes que hizo la app sola y que conviene que el usuario sepa. */
+    notes,
     previous: lastSnap ? { asOf: lastSnap.as_of as string, total: Number(lastSnap.total_value) } : null,
   };
 }

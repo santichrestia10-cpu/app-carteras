@@ -18,6 +18,7 @@ type Analysis = {
   otherPortfolio?: boolean;
   projected?: { asOf: string; total: number } | null;
   wallet?: { symbol: string } | null;
+  notes?: string[];
 };
 type Status = "preparing" | "uploading" | "reading" | "done" | "error";
 type Item = { key: string; original: File; name: string; ai: boolean; status: Status; startedAt: number; doc?: DocSummary; error?: string };
@@ -331,6 +332,8 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
               {ready.history.length > 0 && <Line k="Cortes históricos" v={`${ready.history.length}`} />}
             </div>
           </section>
+
+          {(ready.notes ?? []).map((n, k) => <section key={`n${k}`} className="notice small">{n}</section>)}
 
           {jump != null && Math.abs(jump) > 0.4 && ready.previous && (
             <section className="notice" style={{ display: "flex", gap: 10 }}>
