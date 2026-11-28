@@ -88,6 +88,18 @@ export const GUIDES: PlatformGuide[] = [
     ],
   },
   {
+    name: "Mercado Pago",
+    aliases: ["mercadopago", "mercado fondo"],
+    portal: "https://www.mercadopago.com.ar/balance/reports",
+    files: [{
+      role: "holdings", name: "Carta de saldos", required: true,
+      url: "https://www.mercadopago.com.ar/balance/reports/balance_letter",
+      where: "Reportes → Carta de saldos → elegí el período (un año o un trimestre) → descargar el PDF.",
+      fileHint: "final_balance_(fecha).pdf",
+    }],
+    note: "La primera vez subí también la carta del cierre anterior, que trae el saldo inicial. Podés mezclar reportes anuales y trimestrales: lo que se repite se cuenta una sola vez.",
+  },
+  {
     name: "Cocos Capital",
     aliases: ["cocos"],
     portal: "https://app.cocos.capital/login",

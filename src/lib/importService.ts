@@ -15,7 +15,8 @@ import { convertImport, foreignCurrencies } from "./fx";
 import { rateFunction } from "./fxRates";
 import { benchmarkValue, buildState, netContributions, value } from "./portfolio";
 import { getCloses } from "./prices";
-import { cashAdjustment, reconcile, splitTransaction, type PreviousState } from "./reconcile";
+import { cashAdjustment, continuityIssues, reconcile, splitTransaction, storedCount, storedKey, type PreviousState } from "./reconcile";
+import { dropMirroredCash, normalizeWallet } from "./import/wallet";
 import { toHolding, toTx } from "./data";
 import { z } from "zod";
 
@@ -170,11 +171,22 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
     if (!data.success) continue;
     docs.push({ ...d, data: data.data, id });
   }
+  // Billeteras (todo en un fondo): se llevan a una sola forma antes de convertir y combinar.
+  dropMirroredCash(docs);
+  const wallet = normalizeWallet(docs);
   await toBaseCurrency(db, portfolioId, docs);
   const batch = mergeDocuments(docs);
   const history = docs.flatMap((d) => d.history ?? []);
   const { prev, keys, txs: stored } = await previousState(db, portfolioId);
   const rec = reconcile(prev, keys, batch, stored);
+  // ¿Los movimientos cierran? Se parte del último corte guardado o, si no hay, del de esta carga.
+  const start = prev ? { asOf: prev.asOf, holdings: prev.holdings } : batch.holdings.length && batch.asOf ? { asOf: batch.asOf, holdings: batch.holdings } : null;
+  rec.issues.push(...continuityIssues(start, rec.newTransactions, (wallet?.checkpoints ?? []).map((c) => ({ symbol: wallet!.symbol, date: c.date, quantity: c.quantity }))));
+  // Valor con los movimientos posteriores al corte ya aplicados (el corte puede ser viejo).
+  const lastTx = batch.asOf ? batch.transactions.filter((t) => t.date > batch.asOf!).map((t) => t.date).sort().at(-1) : undefined;
+  const projected = batch.holdings.length && batch.asOf && lastTx
+    ? { asOf: lastTx, total: value(buildState({ asOf: batch.asOf, holdings: batch.holdings }, batch.transactions), {}).total }
+    : null;
   const { data: lastSnap } = await db.from("snapshots").select("as_of, total_value").eq("portfolio_id", portfolioId).not("total_value", "is", null).order("as_of", { ascending: false }).limit(1).maybeSingle();
   const total = batch.holdings.length ? value(buildState({ asOf: batch.asOf ?? "", holdings: batch.holdings }, []), {}).total : null;
   // ¿Se mezclaron archivos de cuentas distintas, o son de otra cartera?
@@ -193,6 +205,8 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
     previousAsOf: prev?.asOf ?? null,
     /** Valor de lo que se va a guardar y del último corte, para detectar un archivo de otra cuenta. */
     total,
+    projected,
+    wallet: wallet ? { symbol: wallet.symbol } : null,
     previous: lastSnap ? { asOf: lastSnap.as_of as string, total: Number(lastSnap.total_value) } : null,
   };
 }
@@ -251,12 +265,19 @@ export async function confirm(db: SupabaseClient, portfolioId: string, input: z.
     if (i.kind === "cash_gap" && input.decisions.recordCashGap && asOf) extra.push(cashAdjustment(i, asOf));
   }
   const toInsert = [...rec.newTransactions, ...extra];
-  const txRows = toInsert.map((t) => ({
-    date: t.date, type: t.type, symbol: t.symbol ?? null, quantity: t.quantity ?? null, price: t.price ?? null,
-    fees: t.fees ?? null, amount: t.amount ?? null, currency: t.currency ?? null, description: t.description ?? null,
-    dedupe_key: txKey(t) + (t.type === "split" || t.description?.startsWith("Ajuste de efectivo") ? "|conf" : ""),
-    document_id: input.documentIds[0] ?? null,
-  }));
+  // Dos movimientos idénticos el mismo día llevan clave distinta ("#2") para que se guarden los dos.
+  const nth = new Map<string, number>();
+  const txRows = toInsert.map((t) => {
+    const base = txKey(t) + (t.type === "split" || t.description?.startsWith("Ajuste de efectivo") ? "|conf" : "");
+    const n = (nth.get(base) ?? storedCount(keys, base)) + 1;
+    nth.set(base, n);
+    return {
+      date: t.date, type: t.type, symbol: t.symbol ?? null, quantity: t.quantity ?? null, price: t.price ?? null,
+      fees: t.fees ?? null, amount: t.amount ?? null, currency: t.currency ?? null, description: t.description ?? null,
+      dedupe_key: storedKey(base, n),
+      document_id: input.documentIds[0] ?? null,
+    };
+  });
   const allTx = [...existing, ...toInsert];
 
   // Corte con tenencias (si el documento las trae).

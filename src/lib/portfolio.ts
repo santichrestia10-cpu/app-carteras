@@ -24,6 +24,7 @@ export interface PortfolioState {
 }
 
 const EPS = 1e-9;
+const DAY_ORDER: Partial<Record<Transaction["type"], number>> = { deposit: 0, transfer_in: 1, buy: 1, split: 1, sell: 3, transfer_out: 3, withdrawal: 4 };
 
 /**
  * Arma las posiciones actuales: parte del corte (si hay) y aplica los
@@ -47,9 +48,11 @@ export function buildState(
       });
     }
   }
+  // En un mismo día, primero lo que suma (aportes, compras) y después lo que resta:
+  // no se puede vender lo que todavía no entró.
   const after = transactions
     .filter((t) => !snapshot || t.date > snapshot.asOf)
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .sort((a, b) => a.date.localeCompare(b.date) || (DAY_ORDER[a.type] ?? 2) - (DAY_ORDER[b.type] ?? 2));
   for (const t of after) {
     cash += t.amount ?? 0;
     if (t.type === "capital_return" && t.symbol) {

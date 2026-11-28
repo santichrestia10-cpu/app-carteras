@@ -11,6 +11,7 @@ import { decodeText, detectFormat, readTabular, sheetsToText, type Sheet } from 
 import { guessPlatform, parseSheets, quality } from "./tabular";
 export { chunkText };
 import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./dedupe";
+import { byDateThenInflows } from "../reconcile";
 
 export interface UploadedFile {
   name: string;
@@ -38,7 +39,7 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 /** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
-export const PARSER_VERSION = "2026-11-27f";
+export const PARSER_VERSION = "2026-11-28a";
 
 function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
   return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };
@@ -263,17 +264,23 @@ export function mergeDocuments(docs: ParsedDocument[]): CanonicalImport {
 
   // La misma operación contada en dos documentos con distinto detalle se deja una sola vez.
   const unique = dedupeAcrossDocuments(docs.map((d) => d.data.transactions)).lists;
-  const seen = new Set<string>();
+  // El mismo movimiento en dos documentos (ej. un reporte anual y uno trimestral que se pisan)
+  // se cuenta una vez. Dos movimientos idénticos dentro de un mismo documento son válidos
+  // (dos pagos iguales el mismo día): se conservan tantos como tenga el documento que más trae.
+  const kept = new Map<string, number>();
   const all: Transaction[] = [];
   for (const list of unique) {
+    const local = new Map<string, number>();
     for (const t of list) {
       const k = txKey(t);
-      if (seen.has(k)) continue;
-      seen.add(k);
+      const n = (local.get(k) ?? 0) + 1;
+      local.set(k, n);
+      if (n <= (kept.get(k) ?? 0)) continue;
+      kept.set(k, n);
       all.push(t);
     }
   }
-  out.transactions = markInternalTransfers(all).transactions.sort((a, b) => a.date.localeCompare(b.date));
+  out.transactions = markInternalTransfers(all).transactions.sort(byDateThenInflows);
 
   const ref = primary ?? docs[0];
   out.platform = docs.map((d) => d.data.platform).find(Boolean) ?? null;

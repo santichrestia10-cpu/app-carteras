@@ -16,11 +16,13 @@ type Analysis = {
   total: number | null; previous: { asOf: string; total: number } | null;
   accounts?: { documentIds: string[]; files: string[]; symbols: string[]; platform: string | null; asOf: string | null }[];
   otherPortfolio?: boolean;
+  projected?: { asOf: string; total: number } | null;
+  wallet?: { symbol: string } | null;
 };
 type Status = "preparing" | "uploading" | "reading" | "done" | "error";
 type Item = { key: string; original: File; name: string; ai: boolean; status: Status; startedAt: number; doc?: DocSummary; error?: string };
 
-const MAX_FILES = 10;
+const MAX_FILES = 20;
 const PARALLEL = 3;
 /** Hasta este tamaño, si falla la subida al almacenamiento, el archivo se manda directo en el pedido. */
 const DIRECT_LIMIT = 4 * 1024 * 1024;
@@ -320,7 +322,8 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
                 <label htmlFor="asof" className="muted">Fecha del corte</label>
                 {b.holdings.length ? <input id="asof" type="date" className="input" style={{ width: "auto", height: 38 }} max={today} value={asOf} onChange={(e) => setAsOf(e.target.value)} /> : <span className="strong">Sin tenencias</span>}
               </div>
-              {ready.total != null && <Line k="Valor total" v={money(ready.total, currency)} />}
+              {ready.total != null && <Line k={ready.projected ? `Valor al corte` : "Valor total"} v={money(ready.total, currency)} />}
+              {ready.projected && <Line k={`Valor al ${date(ready.projected.asOf)}, con los movimientos`} v={money(ready.projected.total, currency)} />}
               {positions.length > 0 && <Line k="Posiciones" v={`${positions.length}`} />}
               {b.cash != null && <Line k="Liquidez" v={money(b.cash, currency)} />}
               <Line k="Movimientos nuevos" v={ready.reconciliation.newTransactions.length ? `${ready.reconciliation.newTransactions.length}` : "Ninguno"} />
@@ -338,7 +341,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
 
           {issues.map((i, k) => (
             <section key={k} className="notice stack-sm" style={{ gap: 10 }}>
-              <div style={{ display: "flex", gap: 10 }}><span style={{ color: "#b45309", flex: "none" }}><Alert size={20} /></span><span>{describeIssue(i, qty)}</span></div>
+              <div style={{ display: "flex", gap: 10 }}><span style={{ color: "#b45309", flex: "none" }}><Alert size={20} /></span><span>{describeIssue(i, qty, (n) => money(n, currency))}</span></div>
               {(i.kind === "split" || i.kind === "reverse_split") && (
                 <div style={{ display: "flex", gap: 8 }}>
                   <button type="button" className={`btn ${splits[i.symbol] ? "dark" : ""}`} style={{ flex: 1, height: 44 }} onClick={() => setSplits({ ...splits, [i.symbol]: true })}>Sí, registrarlo</button>

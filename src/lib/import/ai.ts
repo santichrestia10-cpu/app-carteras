@@ -93,6 +93,12 @@ Reglas:
 - Transferencias de dinero entre cuentas (traspaso de saldo, transferencia recibida/enviada de efectivo)
   son "deposit" o "withdrawal". "transfer_in"/"transfer_out" es solo para títulos (acciones, bonos).
 - La fecha de cada movimiento es la de concertación (la primera), también en cauciones.
+- Fondos comunes y billeteras (ej. Mercado Pago): "Suscripción de cuotapartes" es type "buy" (importe negativo) y
+  "Rescate de cuotapartes" es "sell" (importe positivo), con quantity = cuotapartes, price = valor de la cuotaparte y
+  symbol = nombre del fondo. Los "Rendimientos obtenidos" de cada día van como "interest". Conservá en "description"
+  las palabras "Suscripción", "Rescate" o "Rendimientos" tal como figuran.
+- Cargá TODAS las filas de la tabla de movimientos, también las del primer y el último día del período: no las
+  confundas con el saldo inicial o final ni las saltees por estar junto al encabezado.
 - Descripciones cortas (hasta 60 caracteres). Omití campos que no tengan dato.
 Respondé con el objeto JSON pedido.`;
 

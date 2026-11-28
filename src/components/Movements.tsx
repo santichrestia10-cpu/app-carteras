@@ -42,11 +42,47 @@ export default function Movements({ portfolioId, currency, transactions, initial
         </div>
       )}
       {!rows.length && <div className="card empty">No hay movimientos{ticker || group ? " con estos filtros" : ". Cargá documentos o agregá los aportes a mano"}.</div>}
-      <div className="stack" style={{ gap: 10 }}>
-        {rows.map((t) => <Row key={t.id} t={t} currency={currency} portfolioId={portfolioId} />)}
-      </div>
+      {rows.length <= GROUP_FROM ? (
+        <div className="stack" style={{ gap: 10 }}>
+          {rows.map((t) => <Row key={t.id} t={t} currency={currency} portfolioId={portfolioId} />)}
+        </div>
+      ) : (
+        // Muchas filas (ej. una billetera con pagos diarios): un renglón por mes, que se abre para ver el detalle.
+        <div className="stack" style={{ gap: 10 }}>
+          {byMonth(rows).map(([month, list], i) => {
+            const flows = list.filter((t) => t.type === "deposit" || t.type === "withdrawal");
+            const net = (flows.length ? flows : list).reduce((s, t) => s + (t.amount ?? 0), 0);
+            return (
+              <details key={month} className="card" style={{ padding: "12px 16px" }} open={i === 0 && list.length <= GROUP_FROM}>
+                <summary style={{ cursor: "pointer", listStyle: "none" }}>
+                  <div className="row">
+                    <span className="strong" style={{ textTransform: "capitalize" }}>{monthLabel(month)}</span>
+                    <span className={`strong num ${tone(net)}`}>{money(net, currency, 2)}</span>
+                  </div>
+                  <div className="row xs muted">
+                    <span>{list.length} movimiento{list.length === 1 ? "" : "s"} · tocá para ver el detalle</span>
+                    <span>{flows.length ? "aportes menos retiros" : "neto"}</span>
+                  </div>
+                </summary>
+                <div className="stack" style={{ gap: 10, marginTop: 12 }}>
+                  {list.map((t) => <Row key={t.id} t={t} currency={currency} portfolioId={portfolioId} />)}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      )}
     </>
   );
+}
+
+/** A partir de cuántas filas la lista se agrupa por mes. */
+const GROUP_FROM = 60;
+const monthLabel = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString("es-AR", { month: "long", year: "numeric" });
+function byMonth(rows: Tx[]): [string, Tx[]][] {
+  const map = new Map<string, Tx[]>();
+  for (const t of rows) map.set(t.date.slice(0, 7), [...(map.get(t.date.slice(0, 7)) ?? []), t]);
+  return [...map].sort((a, b) => b[0].localeCompare(a[0]));
 }
 
 function Row({ t, currency, portfolioId }: { t: Tx; currency: string; portfolioId: string }) {

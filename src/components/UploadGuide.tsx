@@ -27,7 +27,7 @@ export default function UploadGuide({ portfolioId, platform, since }: { portfoli
                 {f.required && <span className="xs" style={{ color: "var(--neg)" }}> (obligatorio)</span>}
               </div>
               {f.where && <div className="xs muted">{f.where}</div>}
-              {single && <div className="xs muted">Período: {since ? `desde el ${date(since)} hasta hoy` : "desde que abriste la cuenta hasta hoy"}.</div>}
+              {single && <div className="xs muted">Período: {since ? `desde el ${date(since)} hasta hoy` : "desde cuando quieras empezar el seguimiento hasta hoy"}.</div>}
               {f.fileHint && <div className="xs muted">Se descarga como <span style={{ fontFamily: "ui-monospace, monospace" }}>{f.fileHint}</span></div>}
               {f.url && <a className="guide-link" href={f.url} target="_blank" rel="noopener noreferrer">Ir a la descarga ↗</a>}
             </li>
