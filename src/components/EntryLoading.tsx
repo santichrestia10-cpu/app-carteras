@@ -17,9 +17,11 @@ export default function EntryLoading({ blocks }: { blocks?: number[] }) {
   return first ? <Splash /> : <Skeleton blocks={blocks} />;
 }
 
-export function Splash() {
+export function Splash({ decorative = false }: { decorative?: boolean }) {
+  // La que tapa la pantalla es solo visual; la que reemplaza a la página avisa que está cargando.
+  const Tag = decorative ? "div" : "main";
   return (
-    <main className="splash" role="status" aria-label={`Cargando ${APP_NAME}`}>
+    <Tag className="splash" {...(decorative ? {} : { role: "status", "aria-label": `Cargando ${APP_NAME}` })}>
       <svg className="splash-logo" viewBox="0 0 512 512" width="92" height="92" aria-hidden="true">
         <rect width="512" height="512" rx="112" fill="#0e1726" />
         <path className="splash-line" pathLength={1} d="M104 344 L216 232 L296 296 L408 168" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
@@ -28,6 +30,16 @@ export function Splash() {
       <span className="splash-name">{APP_NAME}</span>
       <span className="splash-slogan">{SLOGAN}</span>
       <span className="splash-bar" aria-hidden="true"><span /></span>
-    </main>
+    </Tag>
   );
+}
+
+/**
+ * Portada que tapa la pantalla al abrir la app y se va sola cuando el logo terminó de
+ * dibujarse, aunque los datos hayan llegado antes. Los tiempos van por CSS, así que
+ * corre desde el primer instante sin esperar a que cargue el código de la página.
+ */
+export function SplashOverlay() {
+  useEffect(() => { entered = true; }, []);
+  return <div className="splash-overlay" aria-hidden="true"><Splash decorative /></div>;
 }

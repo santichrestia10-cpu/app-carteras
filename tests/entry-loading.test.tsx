@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import EntryLoading from "../src/components/EntryLoading";
+import EntryLoading, { SplashOverlay } from "../src/components/EntryLoading";
 import { SLOGAN } from "../src/lib/brand";
 
 afterEach(cleanup);
@@ -16,6 +16,12 @@ describe("pantalla de carga", () => {
     render(<EntryLoading />);
     expect(screen.queryByText(SLOGAN)).toBeNull();
     expect(screen.getByLabelText("Cargando")).toBeTruthy();
+  });
+
+  it("la portada que tapa la pantalla al abrir lleva el logo y el lema", () => {
+    const { container } = render(<SplashOverlay />);
+    expect(container.querySelector(".splash-overlay .splash-logo")).toBeTruthy();
+    expect(container.textContent).toContain(SLOGAN);
   });
 
   it("el lema es corto", () => {
