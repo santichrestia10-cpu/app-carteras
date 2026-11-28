@@ -75,19 +75,20 @@ export default async function Home() {
       </section>
 
       {withData.length > 0 && (
-        <section className="card ai-card" aria-labelledby="resumen-ia">
+        <section className="ai-card" aria-labelledby="resumen-ia">
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-            <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 10, background: "var(--accent)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+            <span className="ai-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2l1.9 5.6a3 3 0 0 0 1.9 1.9L21.4 11l-5.6 1.9a3 3 0 0 0-1.9 1.9L12 20.4l-1.9-5.6a3 3 0 0 0-1.9-1.9L2.6 11l5.6-1.5a3 3 0 0 0 1.9-1.9z" /><path d="M19 15.5l.7 2a1.5 1.5 0 0 0 .9.9l1.9.6-1.9.7a1.5 1.5 0 0 0-.9.9l-.7 1.9-.6-1.9a1.5 1.5 0 0 0-.9-.9l-2-.7 2-.6a1.5 1.5 0 0 0 .9-.9z" /></svg>
             </span>
             <div className="stack-sm" style={{ gap: 2, minWidth: 0 }}>
-              <h2 id="resumen-ia" className="strong" style={{ margin: 0, fontSize: 16 }}>Resumen ejecutivo con IA</h2>
-              <span className="small muted" style={{ lineHeight: 1.4 }}>Lo importante de tus inversiones en un minuto, para leer acá o descargar en PDF.</span>
+              <span className="ai-tag">Con IA</span>
+              <h2 id="resumen-ia" style={{ margin: 0, fontSize: 18, fontFamily: "var(--display)", fontWeight: 600, letterSpacing: "-0.01em" }}>Resumen ejecutivo</h2>
             </div>
           </div>
-          <nav className="chips" aria-label="Generar el resumen de">
-            {withData.length > 1 && <Link href="/resumen?de=todo" className="chip" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none", background: "var(--ink)", borderColor: "var(--ink)", color: "#fff" }}>Todo el patrimonio</Link>}
-            {withData.map((v) => <Link key={v.portfolio.id} href={`/resumen?de=${v.portfolio.id}`} className="chip" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none", color: "inherit" }}>{v.portfolio.name}</Link>)}
+          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, opacity: 0.9 }}>Lo importante de tus inversiones en un minuto, para leer acá o descargar en PDF.</p>
+          <nav className="ai-chips" aria-label="Generar el resumen de">
+            {withData.length > 1 && <Link href="/resumen?de=todo" className="ai-chip main">Todo el patrimonio <span aria-hidden="true">→</span></Link>}
+            {withData.map((v) => <Link key={v.portfolio.id} href={`/resumen?de=${v.portfolio.id}`} className={`ai-chip${withData.length === 1 ? " main" : ""}`}>{v.portfolio.name}</Link>)}
           </nav>
         </section>
       )}

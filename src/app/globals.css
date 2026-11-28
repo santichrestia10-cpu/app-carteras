@@ -229,7 +229,19 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .summary-n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
 .summary-points.warn .summary-n { background: var(--warn-bg); color: #b45309; }
 .chip[aria-current="page"] { background: var(--ink); border-color: var(--ink); color: #fff !important; }
-.ai-card { display: flex; flex-direction: column; gap: 12px; border: 1px solid #d9e0f5; background: linear-gradient(180deg, #f5f7fe 0%, var(--surface) 70%); }
+/* Resumen con IA: tarjeta de color, distinta de las carteras (blancas) y del patrimonio (oscuro) */
+.ai-card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 20px; color: #fff; background: linear-gradient(135deg, #1e40af 0%, #4338ca 55%, #6d28d9 100%); box-shadow: 0 10px 28px rgba(49, 46, 129, 0.28); }
+.ai-card::after { content: ""; position: absolute; right: -46px; top: -46px; width: 170px; height: 170px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 70%); pointer-events: none; }
+.ai-card > * { position: relative; z-index: 1; }
+.ai-icon { width: 42px; height: 42px; border-radius: 12px; background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.28); display: flex; align-items: center; justify-content: center; flex: none; }
+.ai-tag { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.8; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* En el celular los botones van en una fila que se desliza, para no empujar las carteras hacia abajo. */
+@media (max-width: 1023px) { .ai-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 0 20px; } .ai-chips::-webkit-scrollbar { display: none; } .ai-chip { flex: none; } }
+.ai-chip { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 999px; font-size: 13.5px; font-weight: 500; text-decoration: none; color: #fff; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.3); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ai-chip:hover { background: rgba(255, 255, 255, 0.22); }
+.ai-chip.main { background: #fff; border-color: #fff; color: #312e81; font-weight: 600; }
+.ai-chip.main:hover { background: #eef2ff; }
 
 /* ---------- Estructura por pantalla (en el celular todo va en una columna) ---------- */
 .home-grid, .home-side, .home-main, .dash, .dash-main, .dash-side, .sum-grid { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
