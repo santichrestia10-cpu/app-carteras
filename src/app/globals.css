@@ -360,7 +360,7 @@ th[aria-sort] .th-sort { color: var(--ink); font-weight: 600; }
 .pos-name b { font-family: var(--display); font-size: 15px; font-weight: 600; }
 .pos-detail-row td { text-align: left !important; white-space: normal; padding: 6px 16px 20px !important; background: var(--hover); }
 .pos-detail { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px 28px; align-items: start; }
-.pos-sub { max-width: 190px; }
+.pos-sub { max-width: 180px; }
 .pos-weight { width: 44px; }
 .pos-detail > .pos-detail-chart { grid-row: 1 / span 3; }
 .pos-detail > :not(.pos-detail-chart) { grid-column: 2; }
@@ -437,7 +437,7 @@ th[aria-sort] .th-sort { color: var(--ink); font-weight: 600; }
   /* Posiciones en tabla; buscador y filtros en una fila */
   .pos-table { display: block; }
   .pos-table .table { font-size: 13.5px; }
-  .pos-table .table th, .pos-table .table td { padding: 11px 12px; }
+  .pos-table .table th, .pos-table .table td { padding: 11px 10px; }
   .pos-table .table th:first-child, .pos-table .table td:first-child { padding-left: 18px; }
   .pos-table .table th:last-child, .pos-table .table td:last-child { padding-right: 18px; }
   /* Ventanas de compu angostas: se achica lo accesorio para que la tabla entre sin desplazarse */
