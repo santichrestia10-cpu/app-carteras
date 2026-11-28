@@ -16,6 +16,8 @@ const segments = [
 function tapAt(fraction: number) {
   const hit = screen.getByRole("button");
   hit.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 26, right: 200, bottom: 26, x: 0, y: 0, toJSON: () => ({}) });
+  // Responde al apoyar el dedo; el clic que le sigue no debe abrir la tarjeta.
+  fireEvent.pointerDown(hit, { clientX: fraction * 200 });
   fireEvent.click(hit, { clientX: fraction * 200 });
 }
 
@@ -36,6 +38,19 @@ describe("barra de composición", () => {
     render(<a href="/carteras/1" onClick={open}><SegBar segments={segments} /></a>);
     tapAt(0.9);
     expect(open).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toContain("Liquidez");
+  });
+
+  it("con el mouse aparece al pasar por encima y se va al salir, salvo que se la haya fijado con un clic", () => {
+    render(<SegBar segments={segments} />);
+    const hit = screen.getByRole("button");
+    hit.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 26, right: 200, bottom: 26, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerMove(hit, { clientX: 140, pointerType: "mouse" });
+    expect(screen.getByRole("status").textContent).toContain("Acciones preferidas");
+    fireEvent.pointerLeave(hit, { pointerType: "mouse" });
+    expect(screen.queryByRole("status")).toBeNull();
+    tapAt(0.9);
+    fireEvent.pointerLeave(hit, { pointerType: "mouse" });
     expect(screen.getByRole("status").textContent).toContain("Liquidez");
   });
 
