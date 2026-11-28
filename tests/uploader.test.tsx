@@ -200,4 +200,37 @@ describe("pantalla de carga", () => {
     fireEvent.click(await screen.findByText(/Son de la misma cuenta/));
     expect(await screen.findByText("Confirmar y actualizar cartera")).toBeTruthy();
   });
+
+  describe("captura de una orden (movimientos sin tenencias)", () => {
+    const order = { date: "2026-10-29", type: "buy", symbol: "NVDA", quantity: 10, price: 150, amount: -1500 };
+    const orderAnalysis = (isNew: boolean) => ({
+      documents: [summary("33333333-3333-4333-8333-333333333333", { kind: "transactions", holdings: 0, transactions: 1, method: "ai", asOf: null })],
+      history: [], previousAsOf: null, total: null, previous: null,
+      batch: { platform: null, currency: "USD", asOf: null, cash: null, holdings: [], transactions: [order] },
+      reconciliation: { newTransactions: isNew ? [order] : [], duplicates: isNew ? 0 : 1, issues: [] },
+    });
+
+    it("la muestra como orden y la guarda en Movimientos", async () => {
+      handler = (c) => (c.url.endsWith("/combinar") ? { json: orderAnalysis(true) } : happy(c));
+      mount();
+      choose(f("orden.jpeg", "img", "image/jpeg"));
+      expect(await screen.findByText("Detectamos una orden de compra")).toBeTruthy();
+      expect(screen.getByText("Compra · NVDA")).toBeTruthy();
+      expect(screen.getByText("Nueva")).toBeTruthy();
+      expect(screen.queryByText("Lo que encontramos")).toBeNull();
+      fireEvent.click(screen.getByText("Guardar en Movimientos"));
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/carteras/p1/movimientos"));
+    });
+
+    it("si ya estaba cargada lo dice sin error y lleva a verla en Movimientos", async () => {
+      handler = (c) => (c.url.endsWith("/combinar") ? { json: orderAnalysis(false) } : happy(c));
+      mount();
+      choose(f("orden.jpeg", "img", "image/jpeg"));
+      expect(await screen.findByText("Ya cargada")).toBeTruthy();
+      expect(screen.getByText(/Ya tenías cargada esta orden/)).toBeTruthy();
+      expect(screen.queryByText(/No hay nada nuevo para guardar en estos archivos/)).toBeNull();
+      expect(screen.queryByText("Guardar en Movimientos")).toBeNull();
+      expect(screen.getByText("Ver en Movimientos").getAttribute("href")).toBe("/carteras/p1/movimientos?ticker=NVDA");
+    });
+  });
 });

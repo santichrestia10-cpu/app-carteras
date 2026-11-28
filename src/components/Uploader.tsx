@@ -1,7 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DOCUMENT_KIND_LABEL, TX_TYPE_LABEL, type CanonicalImport, type HistoryPoint } from "@/lib/model";
+import { DOCUMENT_KIND_LABEL, TX_TYPE_LABEL, type CanonicalImport, type HistoryPoint, type Transaction } from "@/lib/model";
 import type { DocSummary } from "@/lib/importService";
 import type { Issue, Reconciliation } from "@/lib/reconcile";
 import { describeIssue } from "@/lib/reconcile";
@@ -24,6 +25,19 @@ type Status = "preparing" | "uploading" | "reading" | "done" | "error";
 type Item = { key: string; original: File; name: string; ai: boolean; status: Status; startedAt: number; doc?: DocSummary; error?: string };
 
 const MAX_FILES = 20;
+/** Hasta cuántos movimientos sin tenencias se muestran como "órdenes sueltas" (la captura de una compra o venta). */
+const ORDER_MAX = 5;
+const txKey = (t: Transaction) => [t.date, t.type, t.symbol ?? "", t.quantity ?? "", t.amount ?? ""].join("|");
+/** Marca cuáles de los movimientos leídos son nuevos y cuáles ya estaban en la cartera. */
+function markNew(all: Transaction[], fresh: Transaction[]): { t: Transaction; isNew: boolean }[] {
+  const left = new Map<string, number>();
+  for (const t of fresh) left.set(txKey(t), (left.get(txKey(t)) ?? 0) + 1);
+  return all.map((t) => {
+    const n = left.get(txKey(t)) ?? 0;
+    if (n > 0) left.set(txKey(t), n - 1);
+    return { t, isNew: n > 0 };
+  });
+}
 const PARALLEL = 3;
 /** Hasta este tamaño, si falla la subida al almacenamiento, el archivo se manda directo en el pedido. */
 const DIRECT_LIMIT = 4 * 1024 * 1024;
@@ -174,7 +188,8 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
           decisions: { acceptSplits: Object.entries(splits).filter(([, v]) => v).map(([k]) => k), recordCashGap: cashGap },
         }),
       });
-      router.push(`/carteras/${portfolioId}`);
+      // Una orden suelta se ve en Movimientos; un corte de la cartera, en el Resumen.
+      router.push(orders ? `/carteras/${portfolioId}/movimientos` : `/carteras/${portfolioId}`);
       router.refresh();
     } catch (e) {
       if (e instanceof ApiError && e.session) setSessionLost(true);
@@ -191,6 +206,15 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
   const futureDate = Boolean(asOf && asOf > today);
   const nothing = ready && !b?.holdings.length && !ready.reconciliation.newTransactions.length && !ready.history.length;
   const positions = b?.holdings.filter((h) => h.assetType !== "cash") ?? [];
+  // Captura de una orden (pocos movimientos, sin tenencias): se muestra como orden y se guarda en Movimientos.
+  const orders = ready && b && !b.holdings.length && !ready.history.length && b.transactions.length > 0 && b.transactions.length <= ORDER_MAX
+    ? markNew(b.transactions, ready.reconciliation.newTransactions) : null;
+  const trades = orders?.every((o) => o.t.type === "buy" || o.t.type === "sell") ?? false;
+  const orderTitle = !orders ? "" : !trades ? (orders.length === 1 ? "Detectamos un movimiento" : `Detectamos ${orders.length} movimientos`)
+    : orders.length > 1 ? `Detectamos ${orders.length} órdenes` : `Detectamos una orden de ${orders[0].t.type === "buy" ? "compra" : "venta"}`;
+  const orderWord = trades ? (orders?.length === 1 ? "esta orden" : "estas órdenes") : orders?.length === 1 ? "este movimiento" : "estos movimientos";
+  const orderSymbol = orders?.find((o) => o.t.symbol)?.t.symbol;
+  const movementsHref = `/carteras/${portfolioId}/movimientos${orderSymbol ? `?ticker=${encodeURIComponent(orderSymbol)}` : ""}`;
   // Aviso si el valor cambia mucho respecto del último corte sin aportes o retiros que lo expliquen.
   const flows = ready?.reconciliation.newTransactions.filter((t) => t.type === "deposit" || t.type === "withdrawal").reduce((s, t) => s + (t.amount ?? 0), 0) ?? 0;
   const jump = ready?.total != null && ready.previous && ready.previous.total > 0 ? (ready.total - flows) / ready.previous.total - 1 : null;
@@ -226,6 +250,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
             <span className="small muted" style={{ lineHeight: 1.45 }}>
               Excel o CSV{aiEnabled ? ", PDF, o una foto o captura del resumen" : ""}. Elegí todos juntos: la app detecta qué es cada uno y empieza a leerlos enseguida.
             </span>
+            {aiEnabled && <span className="xs muted" style={{ lineHeight: 1.45 }}>¿Compraste o vendiste algo? Subí también la captura de la orden: se suma a tus movimientos.</span>}
           </>
         )}
         <input id="archivos" type="file" multiple hidden disabled={saving} accept={aiEnabled ? ACCEPT_AI : ACCEPT}
@@ -314,8 +339,33 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
             </section>
           )}
 
+          {!mixed && orders && (
+            <section className="card stack">
+              <div className="stack-sm">
+                <h2 className="h2">{orderTitle}</h2>
+                <span className="xs muted" style={{ lineHeight: 1.45 }}>No trae tenencias, así que no es un corte de la cartera: se guarda en <b>Movimientos</b> y la posición se actualiza sola.</span>
+              </div>
+              <div className="stack-sm" style={{ gap: 0 }}>
+                {orders.map(({ t, isNew }, k) => (
+                  <div key={k} className="order-row">
+                    <div className="stack-sm" style={{ gap: 2, minWidth: 0 }}>
+                      <span className="strong ellipsis">{TX_TYPE_LABEL[t.type]}{t.symbol ? ` · ${t.symbol}` : ""}</span>
+                      <span className="xs muted ellipsis">
+                        {date(t.date)}{t.quantity != null && t.price != null ? ` · ${qty(Math.abs(t.quantity))} × ${price(t.price, currency)}` : t.description ? ` · ${t.description}` : ""}
+                      </span>
+                    </div>
+                    <div className="stack-sm" style={{ gap: 4, alignItems: "flex-end", flex: "none" }}>
+                      <span className="num strong">{money(t.amount, currency, 2)}</span>
+                      <span className={`pill${isNew ? " up" : ""}`}>{isNew ? "Nueva" : "Ya cargada"}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {!mixed && <>
-          <section className="card stack">
+          {!orders && <section className="card stack">
             <h2 className="h2">Lo que encontramos</h2>
             <div className="stack-sm small" style={{ gap: 0 }}>
               <Line k="Plataforma" v={b.platform ?? "No identificada"} />
@@ -331,7 +381,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
               {ready.reconciliation.duplicates > 0 && <Line k="Ya cargados antes" v={`${ready.reconciliation.duplicates} (se ignoran)`} />}
               {ready.history.length > 0 && <Line k="Cortes históricos" v={`${ready.history.length}`} />}
             </div>
-          </section>
+          </section>}
 
           {(ready.notes ?? []).map((n, k) => <section key={`n${k}`} className="notice small">{n}</section>)}
 
@@ -373,7 +423,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
             </details>
           )}
 
-          {ready.reconciliation.newTransactions.length > 0 && (
+          {!orders && ready.reconciliation.newTransactions.length > 0 && (
             <details className="card">
               <summary className="small strong" style={{ cursor: "pointer" }}>Ver movimientos nuevos ({ready.reconciliation.newTransactions.length})</summary>
               <div className="stack-sm" style={{ marginTop: 10 }}>
@@ -385,13 +435,19 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
           )}
 
           {error && <div className="error" role="alert">{error}</div>}
-          {nothing ? (
+          {nothing && orders ? (
+            <div className="notice stack-sm" style={{ gap: 10 }}>
+              <span><b>Ya tenías cargad{trades ? "a" : "o"}{orders.length === 1 ? "" : "s"} {orderWord}.</b> Está en Movimientos, así que no hay nada nuevo para guardar.</span>
+              <Link href={movementsHref} className="btn" style={{ height: 44 }}>Ver en Movimientos</Link>
+            </div>
+          ) : nothing ? (
             <div className="error">No hay nada nuevo para guardar en estos archivos: todo esto ya estaba cargado.</div>
           ) : (
             <button className="btn primary block" disabled={saving || needsDate || futureDate || sessionLost} onClick={save}>
-              {saving ? <><span className="spinner" aria-hidden="true" /> Guardando…</> : "Confirmar y actualizar cartera"}
+              {saving ? <><span className="spinner" aria-hidden="true" /> Guardando…</> : orders ? "Guardar en Movimientos" : "Confirmar y actualizar cartera"}
             </button>
           )}
+          {orders && <span className="xs muted" style={{ textAlign: "center", lineHeight: 1.45 }}>Las órdenes también se cargan desde Movimientos, con el botón “Cargar orden”.</span>}
           {needsDate && <span className="xs" style={{ textAlign: "center", color: "var(--neg)" }}>Indicá la fecha del corte (el día al que corresponden las tenencias) para poder guardarlo.</span>}
           {futureDate && <span className="xs" style={{ textAlign: "center", color: "var(--neg)" }}>La fecha del corte no puede ser futura.</span>}
           {b.holdings.length > 0 && asOf && !futureDate && <span className="xs muted" style={{ textAlign: "center" }}>Se guarda como corte del {date(asOf)}. Si algo falla, no se cambia nada.</span>}

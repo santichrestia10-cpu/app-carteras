@@ -315,6 +315,11 @@ html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55),
 .ai-chip.main { background: #fff; border-color: #fff; color: #312e81; font-weight: 600; }
 .ai-chip.main:hover { background: #eef2ff; }
 
+/* Órdenes detectadas al cargar documentos */
+.order-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.order-row:first-child { border-top: 0; padding-top: 0; }
+.order-row:last-child { padding-bottom: 0; }
+
 /* Apariencia: automático / claro / oscuro (en "Mi cuenta") */
 .theme-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .theme-opt { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px 10px; border-radius: 12px; border: 1px solid var(--field-line); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer; }

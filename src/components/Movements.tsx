@@ -6,6 +6,7 @@ import { date, money, price, qty, tone } from "@/lib/format";
 import { api, ApiError, goToLogin } from "@/lib/http";
 import { prepareFile } from "@/lib/prepareFile";
 import Select from "@/components/Select";
+import { Upload } from "@/components/icons";
 
 type Tx = Transaction & { id: string };
 const GROUPS: { k: string; l: string; types: TxType[] }[] = [
@@ -20,20 +21,45 @@ export default function Movements({ portfolioId, currency, transactions, initial
   const [ticker, setTicker] = useState(initialTicker);
   const [group, setGroup] = useState(GROUPS.some((g) => g.k === initialGroup) ? initialGroup : "");
   const [adding, setAdding] = useState(false);
+  // "Cargar orden": se lee la captura y el formulario se abre ya completo.
+  const [orderBusy, setOrderBusy] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [prefill, setPrefill] = useState<{ n: number; drafts: Draft[] } | null>(null);
+  async function loadOrder(file: File) {
+    setOrderBusy(true); setOrderError(null);
+    try {
+      const drafts = await readOrder(portfolioId, currency, file);
+      setPrefill((p) => ({ n: (p?.n ?? 0) + 1, drafts }));
+      setAdding(true);
+    } catch (e) {
+      if (e instanceof ApiError && e.session) { goToLogin(); return; }
+      setOrderError((e as Error).message || "No se pudo leer la orden.");
+    } finally {
+      setOrderBusy(false);
+    }
+  }
   const tickers = useMemo(() => [...new Set(transactions.map((t) => t.symbol).filter(Boolean) as string[])].sort(), [transactions]);
   const rows = transactions.filter((t) => (!ticker || t.symbol === ticker) && (!group || GROUPS.find((g) => g.k === group)!.types.includes(t.type)));
 
   return (
     <>
-      <div className="row" style={{ alignItems: "center", gap: 10 }}>
-        <Select style={{ height: 40 }} wrapStyle={{ flex: 1, minWidth: 0 }} aria-label="Filtrar por ticker" value={ticker} onChange={setTicker}
-          options={[{ value: "", label: "Todos los tickers" }, ...tickers.map((t) => ({ value: t, label: t }))]} />
-        <button type="button" className="btn primary" style={{ height: 40, flex: "none" }} onClick={() => setAdding(!adding)}>{adding ? "Cerrar" : "+ Agregar"}</button>
+      <div className="stack-sm">
+        <div className="grid2">
+          <label className="btn primary" style={{ height: 44, opacity: orderBusy ? 0.7 : 1 }}>
+            <input type="file" aria-label="Cargar orden" accept="image/*,application/pdf" hidden disabled={orderBusy} onChange={(e) => { const f = e.target.files?.[0]; if (f) loadOrder(f); e.target.value = ""; }} />
+            {orderBusy ? <><span className="spinner" aria-hidden="true" /> Leyendo la orden…</> : <><Upload size={18} /> Cargar orden</>}
+          </label>
+          <button type="button" className="btn" style={{ height: 44 }} onClick={() => { setPrefill(null); setAdding(!adding); }}>{adding ? "Cerrar" : "+ Agregar a mano"}</button>
+        </div>
+        <span className="xs muted">¿Compraste o vendiste algo? Tocá “Cargar orden” y subí la captura o el PDF: se completa sola para que la revises.</span>
       </div>
+      {orderError && <div className="error" role="alert">{orderError}</div>}
+      <Select style={{ height: 40 }} aria-label="Filtrar por ticker" value={ticker} onChange={setTicker}
+        options={[{ value: "", label: "Todos los tickers" }, ...tickers.map((t) => ({ value: t, label: t }))]} />
       <div className="chips" role="group" aria-label="Tipo de movimiento">
         {GROUPS.map((g) => <button key={g.k} type="button" className="chip" aria-pressed={group === g.k} onClick={() => setGroup(g.k)}>{g.l}</button>)}
       </div>
-      {adding && <AddForm portfolioId={portfolioId} currency={currency} onDone={() => setAdding(false)} />}
+      {adding && <AddForm key={prefill?.n ?? "manual"} portfolioId={portfolioId} currency={currency} initial={prefill?.drafts} onDone={() => { setAdding(false); setPrefill(null); }} />}
       {rows.length > 0 && (
         <div className="row small" style={{ padding: "0 2px" }}>
           <span className="muted">{rows.length} movimiento{rows.length === 1 ? "" : "s"}</span>
@@ -127,11 +153,23 @@ function fromTx(t: Transaction, currency: string): Draft {
   return { date: t.date, type: t.type, symbol: t.symbol ?? "", quantity: s(t.quantity), price: s(t.price), fees: s(t.fees), amount: s(t.amount), currency: t.currency ?? currency, description: t.description ?? "" };
 }
 
-function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; currency: string; onDone: () => void }) {
-  const [d, setD] = useState<Draft>(() => blank(currency));
-  const [many, setMany] = useState<Draft[]>([]);
+/** Lee la captura o el PDF de una orden y devuelve los movimientos listos para revisar. */
+async function readOrder(portfolioId: string, currency: string, original: File): Promise<Draft[]> {
+  // Las fotos del celular se achican antes de enviarlas: suben más rápido y no chocan con el límite de tamaño.
+  const { file } = await prepareFile(original);
+  const body = new FormData();
+  body.set("file", file, file.name);
+  const json = await api<{ transactions: Transaction[] }>(`/api/carteras/${portfolioId}/leer-orden`, { method: "POST", body, retries: 0 });
+  return json.transactions.map((t) => fromTx(t, currency));
+}
+const ONE = "Completado desde la captura: revisá los datos y guardá.";
+const several = (n: number) => `La captura tiene ${n} operaciones.`;
+
+function AddForm({ portfolioId, currency, initial, onDone }: { portfolioId: string; currency: string; initial?: Draft[]; onDone: () => void }) {
+  const [d, setD] = useState<Draft>(() => (initial?.length === 1 ? initial[0] : blank(currency)));
+  const [many, setMany] = useState<Draft[]>(() => (initial && initial.length > 1 ? initial : []));
   const [reading, setReading] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(() => (!initial?.length ? null : initial.length === 1 ? ONE : several(initial.length)));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // Si se cambia cantidad, precio o comisión, el total vuelve a calcularse (se descarta el de la captura).
@@ -145,14 +183,9 @@ function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; curre
   async function readCapture(original: File) {
     setReading(true); setError(null); setNote(null);
     try {
-      // Las fotos del celular se achican antes de enviarlas: suben más rápido y no chocan con el límite de tamaño.
-      const { file } = await prepareFile(original);
-      const body = new FormData();
-      body.set("file", file, file.name);
-      const json = await api<{ transactions: Transaction[] }>(`/api/carteras/${portfolioId}/leer-orden`, { method: "POST", body, retries: 0 });
-      const drafts = json.transactions.map((t) => fromTx(t, currency));
-      if (drafts.length === 1) { setD(drafts[0]); setMany([]); setNote("Completado desde la captura: revisá los datos y guardá."); }
-      else { setMany(drafts); setNote(`La captura tiene ${drafts.length} operaciones.`); }
+      const drafts = await readOrder(portfolioId, currency, original);
+      if (drafts.length === 1) { setD(drafts[0]); setMany([]); setNote(ONE); }
+      else { setMany(drafts); setNote(several(drafts.length)); }
     } catch (e) {
       if (e instanceof ApiError && e.session) { goToLogin(); return; }
       setError((e as Error).message || "No se pudo leer la imagen.");
@@ -177,7 +210,7 @@ function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; curre
       <h2 className="h2">Agregar movimiento</h2>
       <label className="btn" style={{ width: "100%", borderStyle: "dashed", opacity: reading ? 0.6 : 1 }}>
         <input type="file" accept="image/*,application/pdf" hidden disabled={reading} onChange={(e) => { const f = e.target.files?.[0]; if (f) readCapture(f); e.target.value = ""; }} />
-        {reading ? "Leyendo la captura…" : "📷 Completar con una captura de la orden"}
+        {reading ? "Leyendo la captura…" : "📷 Completar con otra captura de la orden"}
       </label>
       {note && <div className="xs" style={{ color: "var(--accent)" }}>{note}</div>}
 
