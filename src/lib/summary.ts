@@ -105,7 +105,7 @@ export function factsText(f: SummaryFacts): string {
     `Posiciones: ${f.positions}. Las más grandes: ${f.top.map((p) => `${p.symbol} ${pct(p.weight, false)} del total (${money(p.value, c)}${p.pnlPct != null ? `, resultado ${pct(p.pnlPct)}` : ""}${p.dayPct != null ? `, hoy ${pct(p.dayPct)}` : ""})`).join("; ")}.`,
     f.top.length ? `Concentración: la mayor posición pesa ${pct(f.top[0].weight, false)}; las tres mayores, ${pct(sum(f.top.slice(0, 3).map((p) => p.weight)), false)}.` : "",
     ...(f.all ? [`Carteras: ${f.portfolios.map((p) => `${p.name} ${money(p.total, c)} (${pct(p.weight, false)})`).join("; ")}.`] : []),
-    `Datos: ${f.portfolios.map((p) => `${p.name}: último corte ${p.lastCut ? date(p.lastCut) : "sin corte"}${p.daysSinceDocument != null ? `, último documento hace ${p.daysSinceDocument} días` : ""}`).join("; ")}.`,
+    `Fecha de los datos: ${f.portfolios.map((p) => `${p.name}, último corte ${p.lastCut ? date(p.lastCut) : "sin corte"}`).join("; ")}.`,
     f.excluded.length ? `No incluidas por estar en otra moneda: ${f.excluded.join(", ")}.` : "",
   ];
   return lines.filter(Boolean).join("\n");
@@ -118,8 +118,8 @@ const SCHEMA = {
   additionalProperties: false,
   properties: {
     headline: { type: "string", description: "Una sola oración con lo más importante del momento." },
-    highlights: { type: "array", items: { type: "string" }, description: "De 3 a 5 puntos, una oración cada uno." },
-    watch: { type: "array", items: { type: "string" }, description: "Hasta 3 puntos para revisar. Vacío si no hay nada relevante." },
+    highlights: { type: "array", items: { type: "string" }, description: "3 o 4 puntos, una oración corta cada uno." },
+    watch: { type: "array", items: { type: "string" }, description: "Hasta 2 puntos para revisar. Vacío si no hay nada relevante." },
   },
   required: ["headline", "highlights", "watch"],
 } as const;
@@ -130,12 +130,13 @@ para su dueño. Te paso las cifras ya calculadas.
 Reglas:
 - Español rioplatense neutro, tono profesional y directo. Sin saludos, sin adjetivos de relleno.
 - Usá solo las cifras que te doy y copialas exactamente como figuran (mismo formato). No calcules ni estimes cifras nuevas.
+- Es un resumen ejecutivo: corto y preciso. Elegí lo que más importa y dejá afuera lo demás.
 - "headline": una oración (hasta 25 palabras) con el estado general: cuánto vale y cómo viene.
-- "highlights": de 3 a 5 puntos de una oración (hasta 30 palabras) con lo que más pesa: resultado, variación del día,
-  composición, posiciones que más inciden, ingresos. Cada punto, un dato distinto.
-- "watch": hasta 3 puntos de una oración sobre cosas a revisar que surjan de los datos: concentración alta en una posición,
-  mucha o muy poca liquidez, datos viejos (documentos de hace más de 14 días), costos o aportes sin cargar, resultados
-  que parecen no cerrar. Si no hay nada relevante, dejalo vacío.
+- "highlights": 3 o 4 puntos de una oración corta (hasta 22 palabras) con lo que más pesa: resultado, qué explica la
+  variación del día, dónde está concentrada la plata, ingresos. Cada punto, una idea distinta; no repitas el titular.
+- "watch": hasta 2 puntos de una oración corta sobre cosas a revisar que surjan de los datos: concentración alta en una
+  posición o cartera, mucha o muy poca liquidez, una cartera con el último corte de hace más de 30 días, costos o
+  aportes sin cargar. Si no hay nada relevante, dejalo vacío.
 - No recomiendes comprar, vender ni rebalancear, y no hagas pronósticos: describí hechos y señalá qué mirar.
 - Si un dato falta ("sin dato", "no cargados"), no lo inventes: omitilo o mencionalo en "watch".`;
 
@@ -146,9 +147,9 @@ export function sanitizeSummary(raw: unknown): SummaryText | null {
   const r = raw as Record<string, unknown>;
   const list = (v: unknown, n: number) => (Array.isArray(v) ? v.map((x) => clean(x, 320)).filter(Boolean).slice(0, n) : []);
   const headline = clean(r.headline, 320);
-  const highlights = list(r.highlights, 5);
+  const highlights = list(r.highlights, 4);
   if (!headline || !highlights.length) return null;
-  return { headline, highlights, watch: list(r.watch, 3) };
+  return { headline, highlights, watch: list(r.watch, 2) };
 }
 
 /** Pide la redacción a la IA. Devuelve null si no hay clave o si falla: el resumen se muestra igual, solo con cifras. */

@@ -78,7 +78,7 @@ describe("redacción con IA (API simulada)", () => {
   it("devuelve titular, puntos y avisos, recortados a lo pedido", async () => {
     create.mockResolvedValueOnce(reply({ headline: "  La cartera vale US$ 1.000. ", highlights: ["a", "b", "c", "d", "e", "f", ""], watch: ["x", "y", "z", "w"] }));
     const t = await writeSummary(facts());
-    expect(t).toEqual({ headline: "La cartera vale US$ 1.000.", highlights: ["a", "b", "c", "d", "e"], watch: ["x", "y", "z"] });
+    expect(t).toEqual({ headline: "La cartera vale US$ 1.000.", highlights: ["a", "b", "c", "d"], watch: ["x", "y"] });
     const sent = create.mock.calls[0][0];
     expect(sent.messages[0].content).toContain("Valor total: US$ 1.000.");
     expect(sent.messages[0].content).toContain("No recomiendes comprar, vender ni rebalancear");

@@ -15,7 +15,7 @@ export function keyFigures(f: SummaryFacts): { k: string; v: string; n?: number 
     { k: "Valor total", v: money(f.total, c) },
     ...(f.dayChange != null ? [{ k: "Hoy", v: `${moneySigned(f.dayChange, c)} (${pct(f.dayChangePct)})`, n: f.dayChange }] : []),
     ...(f.net != null ? [{ k: "Resultado vs aportes", v: `${moneySigned(f.net, c)}${f.netPct != null ? ` (${pct(f.netPct)})` : ""}`, n: f.net }] : []),
-    ...(f.unrealized != null ? [{ k: "Ganancia no realizada", v: `${moneySigned(f.unrealized, c)}${f.unrealizedPct != null ? ` (${pct(f.unrealizedPct)})` : ""}`, n: f.unrealized }] : []),
+    ...(f.unrealized != null ? [{ k: "Resultado no realizado", v: `${moneySigned(f.unrealized, c)}${f.unrealizedPct != null ? ` (${pct(f.unrealizedPct)})` : ""}`, n: f.unrealized }] : []),
     { k: "Liquidez", v: `${money(f.cash, c)} (${pct(f.cashPct, false)})` },
     ...(f.income ? [{ k: `Dividendos e intereses ${f.generatedAt.slice(0, 4)}`, v: money(f.income, c) }] : []),
     ...(f.benchmark ? [{ k: `Contra ${f.benchmark.symbol}`, v: moneySigned(f.benchmark.diff, c), n: f.benchmark.diff }] : []),
