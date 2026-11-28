@@ -1,0 +1,177 @@
+/**
+ * Resumen ejecutivo: las cifras salen de los datos de la cartera (nunca de la IA) y
+ * la IA solo redacta la lectura: un titular, lo importante y qué conviene revisar.
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import type { PortfolioView } from "./data";
+import { date, money, moneySigned, pct } from "./format";
+import { ASSET_TYPE_LABEL } from "./model";
+
+export interface SummaryFacts {
+  /** "Patrimonio total" o el nombre de la cartera. */
+  scope: string;
+  all: boolean;
+  currency: string;
+  generatedAt: string;
+  total: number;
+  dayChange: number | null;
+  dayChangePct: number | null;
+  contributions: number | null;
+  net: number | null;
+  netPct: number | null;
+  unrealized: number | null;
+  unrealizedPct: number | null;
+  cash: number;
+  cashPct: number;
+  income: number;
+  taxes: number;
+  benchmark: { symbol: string; diff: number } | null;
+  composition: { label: string; value: number; weight: number }[];
+  top: { symbol: string; portfolio: string | null; value: number; weight: number; pnlPct: number | null; dayPct: number | null }[];
+  positions: number;
+  portfolios: { name: string; platform: string | null; total: number; weight: number; lastCut: string | null; daysSinceDocument: number | null }[];
+  /** Carteras que no entraron por estar en otra moneda. */
+  excluded: string[];
+}
+
+export interface SummaryText {
+  headline: string;
+  highlights: string[];
+  watch: string[];
+}
+
+const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((s, x) => s + (x ?? 0), 0);
+
+/** Junta las cifras de una o varias carteras. Con varias monedas, toma la de mayor valor. */
+export function buildFacts(views: PortfolioView[], all: boolean, today = new Date().toISOString().slice(0, 10)): SummaryFacts | null {
+  const withData = views.filter((v) => v.valuation.total > 0);
+  if (!withData.length) return null;
+  const byCur = new Map<string, number>();
+  withData.forEach((v) => byCur.set(v.portfolio.base_currency, (byCur.get(v.portfolio.base_currency) ?? 0) + v.valuation.total));
+  const currency = [...byCur].sort((a, b) => b[1] - a[1])[0][0];
+  const used = withData.filter((v) => v.portfolio.base_currency === currency);
+  const total = sum(used.map((v) => v.valuation.total));
+  const year = today.slice(0, 4);
+
+  const moved = used.filter((v) => v.valuation.dayChange != null);
+  const dayChange = moved.length ? sum(moved.map((v) => v.valuation.dayChange)) : null;
+  const dayBase = sum(moved.map((v) => v.valuation.total - (v.valuation.dayChange ?? 0)));
+  const withFlows = used.filter((v) => v.net != null);
+  const contributions = withFlows.length ? sum(withFlows.map((v) => v.contributions)) : null;
+  const net = withFlows.length ? sum(withFlows.map((v) => v.net)) : null;
+  const cost = sum(used.flatMap((v) => v.valuation.positions.filter((p) => p.pnl != null).map((p) => p.costBasis)));
+  const unrealized = used.some((v) => v.valuation.positions.some((p) => p.pnl != null)) ? sum(used.map((v) => v.valuation.unrealized)) : null;
+  const cash = sum(used.map((v) => v.valuation.cash));
+  const inYear = (types: string[]) => sum(used.flatMap((v) => v.transactions.filter((t) => t.date.startsWith(year) && types.includes(t.type)).map((t) => t.amount)));
+  const bench = used.filter((v) => v.benchmark.diff != null);
+
+  const groups = new Map<string, number>();
+  used.forEach((v) => v.valuation.byAssetType.forEach((g) => groups.set(g.key, (groups.get(g.key) ?? 0) + g.value)));
+  const composition = [...groups].map(([k, value]) => ({ label: ASSET_TYPE_LABEL[k as keyof typeof ASSET_TYPE_LABEL] ?? k, value, weight: total ? value / total : 0 })).sort((a, b) => b.value - a.value);
+
+  const all_positions = used.flatMap((v) => v.valuation.positions.filter((p) => p.value != null && p.value > 0).map((p) => ({
+    symbol: p.symbol, portfolio: used.length > 1 ? v.portfolio.name : null, value: p.value!, weight: total ? p.value! / total : 0, pnlPct: p.pnlPct, dayPct: p.changePct,
+  }))).sort((a, b) => b.value - a.value);
+
+  return {
+    scope: all ? "Patrimonio total" : used[0].portfolio.name,
+    all, currency, generatedAt: today, total,
+    dayChange, dayChangePct: dayChange != null && dayBase ? dayChange / dayBase : null,
+    contributions, net, netPct: net != null && contributions != null && contributions > 0 ? net / contributions : null,
+    unrealized, unrealizedPct: unrealized != null && cost > 0 ? unrealized / cost : null,
+    cash, cashPct: total ? cash / total : 0,
+    income: inYear(["dividend", "interest"]), taxes: inYear(["tax"]),
+    benchmark: bench.length === 1 && used.length === 1 ? { symbol: bench[0].benchmark.symbol, diff: bench[0].benchmark.diff! } : null,
+    composition, top: all_positions.slice(0, 5), positions: all_positions.length,
+    portfolios: used.map((v) => ({ name: v.portfolio.name, platform: v.portfolio.platform, total: v.valuation.total, weight: total ? v.valuation.total / total : 0, lastCut: v.lastSnapshot?.as_of ?? null, daysSinceDocument: v.daysSinceDocument }))
+      .sort((a, b) => b.total - a.total),
+    excluded: withData.filter((v) => v.portfolio.base_currency !== currency).map((v) => `${v.portfolio.name} (${v.portfolio.base_currency})`),
+  };
+}
+
+/** Las cifras en texto, ya con el formato en que se muestran (la IA las copia tal cual). */
+export function factsText(f: SummaryFacts): string {
+  const c = f.currency;
+  const lines = [
+    `Alcance: ${f.scope}${f.all ? ` (${f.portfolios.length} carteras)` : ""}. Fecha: ${date(f.generatedAt)}. Moneda: ${c}.`,
+    `Valor total: ${money(f.total, c)}.`,
+    f.dayChange != null ? `Variación de hoy: ${moneySigned(f.dayChange, c)} (${pct(f.dayChangePct)}).` : "Variación de hoy: sin dato.",
+    f.net != null ? `Aportes netos: ${money(f.contributions, c)}. Resultado contra aportes: ${moneySigned(f.net, c)}${f.netPct != null ? ` (${pct(f.netPct)})` : " (sin porcentaje: se retiró más de lo aportado)"}.` : "Aportes: no cargados.",
+    f.unrealized != null ? `Ganancia o pérdida no realizada: ${moneySigned(f.unrealized, c)}${f.unrealizedPct != null ? ` (${pct(f.unrealizedPct)} sobre costo)` : ""}.` : "Costos: no cargados.",
+    `Liquidez: ${money(f.cash, c)} (${pct(f.cashPct, false)} del total).`,
+    `Dividendos e intereses del año: ${money(f.income, c)}. Impuestos y retenciones del año: ${money(Math.abs(f.taxes), c)}.`,
+    f.benchmark ? `Contra el índice ${f.benchmark.symbol} con los mismos aportes: ${moneySigned(f.benchmark.diff, c)}.` : "",
+    `Composición: ${f.composition.map((g) => `${g.label} ${pct(g.weight, false)}`).join(", ")}.`,
+    `Posiciones: ${f.positions}. Las más grandes: ${f.top.map((p) => `${p.symbol} ${pct(p.weight, false)} del total (${money(p.value, c)}${p.pnlPct != null ? `, resultado ${pct(p.pnlPct)}` : ""}${p.dayPct != null ? `, hoy ${pct(p.dayPct)}` : ""})`).join("; ")}.`,
+    f.top.length ? `Concentración: la mayor posición pesa ${pct(f.top[0].weight, false)}; las tres mayores, ${pct(sum(f.top.slice(0, 3).map((p) => p.weight)), false)}.` : "",
+    ...(f.all ? [`Carteras: ${f.portfolios.map((p) => `${p.name} ${money(p.total, c)} (${pct(p.weight, false)})`).join("; ")}.`] : []),
+    `Datos: ${f.portfolios.map((p) => `${p.name}: último corte ${p.lastCut ? date(p.lastCut) : "sin corte"}${p.daysSinceDocument != null ? `, último documento hace ${p.daysSinceDocument} días` : ""}`).join("; ")}.`,
+    f.excluded.length ? `No incluidas por estar en otra moneda: ${f.excluded.join(", ")}.` : "",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    headline: { type: "string", description: "Una sola oración con lo más importante del momento." },
+    highlights: { type: "array", items: { type: "string" }, description: "De 3 a 5 puntos, una oración cada uno." },
+    watch: { type: "array", items: { type: "string" }, description: "Hasta 3 puntos para revisar. Vacío si no hay nada relevante." },
+  },
+  required: ["headline", "highlights", "watch"],
+} as const;
+
+const INSTRUCTIONS = `Sos analista de un family office y escribís el resumen ejecutivo de una cartera de inversiones
+para su dueño. Te paso las cifras ya calculadas.
+
+Reglas:
+- Español rioplatense neutro, tono profesional y directo. Sin saludos, sin adjetivos de relleno.
+- Usá solo las cifras que te doy y copialas exactamente como figuran (mismo formato). No calcules ni estimes cifras nuevas.
+- "headline": una oración (hasta 25 palabras) con el estado general: cuánto vale y cómo viene.
+- "highlights": de 3 a 5 puntos de una oración (hasta 30 palabras) con lo que más pesa: resultado, variación del día,
+  composición, posiciones que más inciden, ingresos. Cada punto, un dato distinto.
+- "watch": hasta 3 puntos de una oración sobre cosas a revisar que surjan de los datos: concentración alta en una posición,
+  mucha o muy poca liquidez, datos viejos (documentos de hace más de 14 días), costos o aportes sin cargar, resultados
+  que parecen no cerrar. Si no hay nada relevante, dejalo vacío.
+- No recomiendes comprar, vender ni rebalancear, y no hagas pronósticos: describí hechos y señalá qué mirar.
+- Si un dato falta ("sin dato", "no cargados"), no lo inventes: omitilo o mencionalo en "watch".`;
+
+const clean = (s: unknown, max: number) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+export function sanitizeSummary(raw: unknown): SummaryText | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const list = (v: unknown, n: number) => (Array.isArray(v) ? v.map((x) => clean(x, 320)).filter(Boolean).slice(0, n) : []);
+  const headline = clean(r.headline, 320);
+  const highlights = list(r.highlights, 5);
+  if (!headline || !highlights.length) return null;
+  return { headline, highlights, watch: list(r.watch, 3) };
+}
+
+/** Pide la redacción a la IA. Devuelve null si no hay clave o si falla: el resumen se muestra igual, solo con cifras. */
+export async function writeSummary(facts: SummaryFacts): Promise<SummaryText | null> {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+  const client = new Anthropic({ maxRetries: 2, timeout: 45_000 });
+  const content = `${INSTRUCTIONS}\n\nCifras:\n${factsText(facts)}`;
+  const parse = (res: Anthropic.Message) => {
+    const text = res.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.TextBlock).text).join("");
+    const a = text.indexOf("{"), b = text.lastIndexOf("}");
+    return a >= 0 && b > a ? sanitizeSummary(JSON.parse(text.slice(a, b + 1))) : null;
+  };
+  try {
+    const res = await client.messages.create({ model: MODEL, max_tokens: 1200, output_config: { format: { type: "json_schema", schema: SCHEMA } }, messages: [{ role: "user", content }] });
+    return parse(res);
+  } catch (e) {
+    // Si el modelo no acepta el formato estructurado, se pide JSON plano una vez.
+    if ((e as { status?: number }).status !== 400) return null;
+    try {
+      const res = await client.messages.create({ model: MODEL, max_tokens: 1200, messages: [{ role: "user", content: `${content}\n\nRespondé SOLO con un objeto JSON con las claves "headline" (texto), "highlights" (lista de textos) y "watch" (lista de textos).` }] });
+      return parse(res);
+    } catch {
+      return null;
+    }
+  }
+}
