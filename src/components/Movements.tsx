@@ -5,6 +5,7 @@ import { TX_TYPE_LABEL, TX_TYPES, type Transaction, type TxType } from "@/lib/mo
 import { date, money, price, qty, tone } from "@/lib/format";
 import { api, ApiError, goToLogin } from "@/lib/http";
 import { prepareFile } from "@/lib/prepareFile";
+import Select from "@/components/Select";
 
 type Tx = Transaction & { id: string };
 const GROUPS: { k: string; l: string; types: TxType[] }[] = [
@@ -25,10 +26,8 @@ export default function Movements({ portfolioId, currency, transactions, initial
   return (
     <>
       <div className="row" style={{ alignItems: "center", gap: 10 }}>
-        <select className="select" style={{ flex: 1, minWidth: 0, height: 40 }} aria-label="Filtrar por ticker" value={ticker} onChange={(e) => setTicker(e.target.value)}>
-          <option value="">Todos los tickers</option>
-          {tickers.map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
+        <Select style={{ height: 40 }} wrapStyle={{ flex: 1, minWidth: 0 }} aria-label="Filtrar por ticker" value={ticker} onChange={setTicker}
+          options={[{ value: "", label: "Todos los tickers" }, ...tickers.map((t) => ({ value: t, label: t }))]} />
         <button type="button" className="btn primary" style={{ height: 40, flex: "none" }} onClick={() => setAdding(!adding)}>{adding ? "Cerrar" : "+ Agregar"}</button>
       </div>
       <div className="chips" role="group" aria-label="Tipo de movimiento">
@@ -198,9 +197,8 @@ function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; curre
         <form className="stack" onSubmit={(e) => { e.preventDefault(); save([d]); }}>
           <div className="grid2">
             <div className="field"><label htmlFor="t-type">Qué pasó</label>
-              <select id="t-type" className="select" value={d.type} onChange={(e) => setD({ ...d, type: e.target.value as TxType })}>
-                {TX_TYPES.filter((x) => x !== "other").map((x) => <option key={x} value={x}>{TX_TYPE_LABEL[x]}</option>)}
-              </select>
+              <Select id="t-type" value={d.type} onChange={(v) => setD({ ...d, type: v as TxType })}
+                options={TX_TYPES.filter((x) => x !== "other").map((x) => ({ value: x, label: TX_TYPE_LABEL[x] }))} />
             </div>
             <div className="field"><label htmlFor="t-date">Fecha</label><input id="t-date" type="date" className="input" required value={d.date} onChange={set("date")} /></div>
           </div>
@@ -262,10 +260,8 @@ function AddForm({ portfolioId, currency, onDone }: { portfolioId: string; curre
 function CurrencyField({ d, base, onChange }: { d: Draft; base: string; onChange: (e: { target: { value: string } }) => void }) {
   return (
     <div className="field"><label htmlFor="t-cur">Moneda</label>
-      <select id="t-cur" className="select" value={d.currency} onChange={onChange}>
-        <option value={base}>{base === "USD" ? "Dólares (USD)" : base}</option>
-        {base !== "ARS" && <option value="ARS">Pesos (ARS)</option>}
-      </select>
+      <Select id="t-cur" value={d.currency} onChange={(v) => onChange({ target: { value: v } })}
+        options={[{ value: base, label: base === "USD" ? "Dólares (USD)" : base }, ...(base !== "ARS" ? [{ value: "ARS", label: "Pesos (ARS)" }] : [])]} />
     </div>
   );
 }

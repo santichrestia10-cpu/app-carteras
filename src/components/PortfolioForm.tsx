@@ -2,6 +2,7 @@
 import { useActionState } from "react";
 import type { FormState } from "@/app/actions";
 import { PLATFORM_NAMES as PLATFORMS } from "@/lib/platformGuides";
+import Select from "@/components/Select";
 
 
 export default function PortfolioForm({ action, submitLabel, defaults }: {
@@ -22,15 +23,13 @@ export default function PortfolioForm({ action, submitLabel, defaults }: {
       <div className="grid2">
         <div className="field">
           <label htmlFor="cur">Moneda</label>
-          <select id="cur" name="base_currency" className="select" defaultValue={defaults?.base_currency ?? "USD"}>
-            <option value="USD">USD</option><option value="ARS">ARS</option><option value="EUR">EUR</option>
-          </select>
+          <Select id="cur" name="base_currency" defaultValue={defaults?.base_currency ?? "USD"}
+            options={[{ value: "USD", label: "Dólares (USD)" }, { value: "ARS", label: "Pesos (ARS)" }, { value: "EUR", label: "Euros (EUR)" }]} />
         </div>
         <div className="field">
           <label htmlFor="bench">Comparar con</label>
-          <select id="bench" name="benchmark" className="select" defaultValue={defaults?.benchmark ?? "SPY"}>
-            <option value="SPY">S&amp;P 500 (SPY)</option><option value="QQQ">Nasdaq 100 (QQQ)</option><option value="ACWI">Mundo (ACWI)</option><option value="AGG">Bonos EE.UU. (AGG)</option>
-          </select>
+          <Select id="bench" name="benchmark" defaultValue={defaults?.benchmark ?? "SPY"}
+            options={[{ value: "SPY", label: "S&P 500 (SPY)" }, { value: "QQQ", label: "Nasdaq 100 (QQQ)" }, { value: "ACWI", label: "Mundo (ACWI)" }, { value: "AGG", label: "Bonos EE.UU. (AGG)" }]} />
         </div>
       </div>
       {state?.error && <div className="error">{state.error}</div>}

@@ -3,6 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { checkAlertsNow, createAlert, deleteAlert, markEventsRead, setAlertActive } from "@/app/actions";
 import { describeAlert, type AlertKind } from "@/lib/alerts";
 import { date, pct, price } from "@/lib/format";
+import Select from "@/components/Select";
 
 type Pos = { symbol: string; price: number | null; live: boolean; changePct: number | null };
 type Alert = { id: string; kind: AlertKind; symbol: string | null; threshold: number; active: boolean; triggered_at: string | null };
@@ -157,10 +158,8 @@ function NewAlert({ portfolioId, currency, positions, portfolioDayPct }: { portf
     <form className="card stack" onSubmit={submit}>
       <h2 className="h2">Nueva alerta</h2>
       <div className="field"><label htmlFor="a-target">Avisame cuando</label>
-        <select id="a-target" className="select" value={target} onChange={(e) => { setTarget(e.target.value); setValue(""); }}>
-          {positions.map((p) => <option key={p.symbol} value={p.symbol}>{p.symbol}</option>)}
-          <option value={ALL}>Toda la cartera</option>
-        </select>
+        <Select id="a-target" value={target} onChange={(v) => { setTarget(v); setValue(""); }}
+          options={[...positions.map((p) => ({ value: p.symbol, label: p.symbol })), { value: ALL, label: "Toda la cartera" }]} />
       </div>
       {!isAll && (
         <div className="chips" role="group" aria-label="Condición">

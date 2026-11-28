@@ -30,6 +30,7 @@
   --sk-a: #e9ebef; --sk-b: #f3f4f6;
   --tip-bg: #111827;
   --hover: rgba(14, 23, 38, 0.05);
+  --hover-strong: rgba(14, 23, 38, 0.07);
   --backdrop: rgba(14, 23, 38, 0.35);
   color-scheme: light;
   --radius: 16px;
@@ -67,6 +68,7 @@ html[data-theme="dark"] {
   --sk-a: #1a2332; --sk-b: #243044;
   --tip-bg: #2b3750;
   --hover: rgba(255, 255, 255, 0.06);
+  --hover-strong: rgba(255, 255, 255, 0.09);
   --backdrop: rgba(0, 0, 0, 0.55);
   color-scheme: dark;
 }
@@ -129,6 +131,22 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 /* Desplegables: flecha propia, separada del borde (la del navegador queda pegada). */
 .select { appearance: none; -webkit-appearance: none; padding-right: 40px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235b6472' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; background-size: 16px 16px; }
 html[data-theme="dark"] .select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239aa5b6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); }
+/* Desplegable propio (src/components/Select.tsx): en la compu el menú se abre debajo del campo, con el estilo de la app. */
+.sel { position: relative; display: block; min-width: 0; }
+.sel select[hidden] { display: none; }
+.sel-btn { display: block; text-align: left; overflow: hidden; white-space: nowrap; cursor: pointer; color: var(--ink); }
+.sel-btn:disabled { opacity: 0.6; cursor: default; }
+.sel-btn:hover:not(:disabled), .sel-btn[data-open] { border-color: var(--muted); }
+.sel-list { position: fixed; z-index: 1200; list-style: none; margin: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; max-width: calc(100vw - 16px);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(14, 23, 38, 0.16), 0 2px 6px rgba(14, 23, 38, 0.06); font-size: 14.5px; }
+html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3); border-color: var(--field-line); }
+.sel-list li { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 40px; padding: 0 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; color: var(--ink); }
+.sel-list li span { overflow: hidden; text-overflow: ellipsis; }
+.sel-list li[data-active] { background: var(--hover-strong); }
+.sel-list li[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+.sel-list li svg { flex: none; }
+@media (prefers-reduced-motion: no-preference) { .sel-list { animation: sel-in 0.12s ease-out; } }
+@keyframes sel-in { from { opacity: 0; transform: scale(0.98) translateY(-3px); } to { opacity: 1; transform: none; } }
 .input:focus, .select:focus, .textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
@@ -224,7 +242,8 @@ html[data-theme="dark"] .select { background-image: url("data:image/svg+xml,%3Cs
 .guide-list li > div { white-space: normal; }
 .guide-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
 .guide-link:hover { background: var(--accent-soft-2); }
-.guide-select { width: auto; max-width: 55%; height: 36px; font-size: 13px; padding: 0 30px 0 10px; border-radius: 10px; flex: none; background-position: right 9px center; background-size: 14px 14px; }
+.guide-wrap { max-width: 55%; flex: none; }
+.guide-select { width: auto; max-width: 100%; height: 36px; font-size: 13px; padding: 0 30px 0 10px; border-radius: 10px; background-position: right 9px center; background-size: 14px 14px; }
 
 /* Portada de carga: el logo se dibuja y aparece el lema */
 .splash { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 24px 12vh; text-align: center; }

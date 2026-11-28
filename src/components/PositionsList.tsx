@@ -8,6 +8,7 @@ import { money, moneySigned, pct, price, qty, tone } from "@/lib/format";
 import { colorFor } from "./colors";
 import PositionChart, { prefetchCharts, type ChartInput } from "./PositionChart";
 import { isLocalListing } from "@/lib/fx";
+import Select from "@/components/Select";
 
 type Sort = "value" | "pct_asc" | "pct_desc" | "weight" | "az";
 
@@ -58,13 +59,8 @@ export default function PositionsList({ portfolioId, currency, positions, notes,
       </div>
       <div className="row" style={{ alignItems: "center" }}>
         <label htmlFor="orden" className="small muted">Ordenar</label>
-        <select id="orden" className="select" style={{ width: "auto", height: 40 }} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-          <option value="value">Mayor valor</option>
-          <option value="pct_asc">Peor resultado %</option>
-          <option value="pct_desc">Mejor resultado %</option>
-          <option value="weight">Mayor peso</option>
-          <option value="az">A-Z</option>
-        </select>
+        <Select id="orden" style={{ width: "auto", height: 40 }} wrapStyle={{ flex: "none" }} value={sort} onChange={(v) => setSort(v as Sort)}
+          options={[{ value: "value", label: "Mayor valor" }, { value: "pct_asc", label: "Peor resultado %" }, { value: "pct_desc", label: "Mejor resultado %" }, { value: "weight", label: "Mayor peso" }, { value: "az", label: "A-Z" }]} />
       </div>
       <div className="stack cards-grid" style={{ gap: 10 }}>
         {rows.map((p) => (
