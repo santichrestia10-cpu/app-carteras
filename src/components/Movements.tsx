@@ -43,7 +43,7 @@ export default function Movements({ portfolioId, currency, transactions, initial
       )}
       {!rows.length && <div className="card empty">No hay movimientos{ticker || group ? " con estos filtros" : ". Cargá documentos o agregá los aportes a mano"}.</div>}
       {rows.length <= GROUP_FROM ? (
-        <div className="stack" style={{ gap: 10 }}>
+        <div className="stack cards-grid" style={{ gap: 10 }}>
           {rows.map((t) => <Row key={t.id} t={t} currency={currency} portfolioId={portfolioId} />)}
         </div>
       ) : (
@@ -64,7 +64,7 @@ export default function Movements({ portfolioId, currency, transactions, initial
                     <span>{flows.length ? "aportes menos retiros" : "neto"}</span>
                   </div>
                 </summary>
-                <div className="stack" style={{ gap: 10, marginTop: 12 }}>
+                <div className="stack cards-grid" style={{ gap: 10, marginTop: 12 }}>
                   {list.map((t) => <Row key={t.id} t={t} currency={currency} portfolioId={portfolioId} />)}
                 </div>
               </details>

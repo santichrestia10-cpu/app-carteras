@@ -11,7 +11,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const v = await loadPortfolio(id, { benchmark: false });
   if (!v) notFound();
   return (
-    <main className="page with-nav">
+    <main className="page wide with-nav">
       <TopBar title="Movimientos" subtitle={v.portfolio.name} back={`/carteras/${id}`} />
       <Movements key={`${ticker ?? ""}-${grupo ?? ""}`} portfolioId={id} currency={v.portfolio.base_currency} transactions={[...v.transactions].reverse()} initialTicker={ticker ?? ""} initialGroup={grupo ?? ""} />
     </main>

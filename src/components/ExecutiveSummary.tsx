@@ -80,7 +80,8 @@ export default function ExecutiveSummary({ scope, options }: { scope: string; op
       )}
 
       {!loading && f && (
-        <>
+        <div className="sum-grid">
+          <div className="sum-side">
           {/* 1. De un vistazo: cuánto vale, cómo viene y dónde está la plata */}
           <article className="card stack summary">
             <header className="stack-sm" style={{ gap: 4 }}>
@@ -101,6 +102,12 @@ export default function ExecutiveSummary({ scope, options }: { scope: string; op
             </div>
           </article>
 
+          <div className="sum-actions">
+            <button type="button" className="btn primary" style={{ flex: 1 }} onClick={download} disabled={saving}>{saving ? "Generando PDF…" : "Descargar PDF"}</button>
+            <button type="button" className="btn" style={{ flex: 1 }} onClick={() => generate(true)}>Generar de nuevo</button>
+          </div>
+          </div>
+          <div className="sum-main">
           {/* 2. La lectura: lo importante y qué mirar */}
           {t ? (
             <>
@@ -138,11 +145,8 @@ export default function ExecutiveSummary({ scope, options }: { scope: string; op
             {f.excluded.length > 0 ? ` No incluye ${f.excluded.join(", ")} por estar en otra moneda.` : ""}
           </p>
 
-          <div style={{ display: "flex", gap: 10 }}>
-            <button type="button" className="btn primary" style={{ flex: 1 }} onClick={download} disabled={saving}>{saving ? "Generando PDF…" : "Descargar PDF"}</button>
-            <button type="button" className="btn" style={{ flex: 1 }} onClick={() => generate(true)}>Generar de nuevo</button>
           </div>
-        </>
+        </div>
       )}
     </>
   );

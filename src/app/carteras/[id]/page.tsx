@@ -51,7 +51,7 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
   const resultRest = v.net != null ? v.net - val.unrealized - income - costs : null;
 
   return (
-    <main className="page with-nav with-fab">
+    <main className="page wide with-nav with-fab">
       <TopBar title={v.portfolio.name} subtitle={[v.portfolio.platform, cur].filter(Boolean).join(" · ")} back="/" uploadHref={`${base}/cargar`}
         right={<>
           <PrivacyToggle />
@@ -64,7 +64,8 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
           <Link href={`${base}/cargar`} className="btn primary">Cargar documentos</Link>
         </div>
       ) : (
-        <>
+        <div className="dash">
+          <div className="dash-main">
           <section className="card stack-sm" style={{ borderRadius: 20, padding: 20 }}>
             <span className="label">Valor total</span>
             <span className="big">{money(val.total, cur)}</span>
@@ -152,6 +153,8 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
             </Sheet>
           </div>
 
+          </div>
+          <div className="dash-side">
           <Link href={`${base}/movimientos?grupo=income`} className="card card-link row tap" style={{ alignItems: "center" }}>
             <div className="stack-sm" style={{ gap: 2 }}>
               <span className="xs muted">Dividendos e intereses {year}</span>
@@ -194,7 +197,8 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
               </Link>
             ))}
           </section>
-        </>
+          </div>
+        </div>
       )}
       {!empty && (
         <Sheet title="Compartir la cartera" className="share-fab" style={{ width: "auto", padding: "0 16px 0 14px", gap: 8 }}

@@ -32,7 +32,7 @@ export default async function Home() {
   const name = (user?.user_metadata?.name as string | undefined) || user?.email?.split("@")[0] || "";
 
   return (
-    <main className="page">
+    <main className="page wide">
       <header className="row" style={{ alignItems: "center" }}>
         <div className="stack-sm" style={{ gap: 2 }}>
           <span className="small muted">Hola,</span>
@@ -44,6 +44,8 @@ export default async function Home() {
         </div>
       </header>
 
+      <div className="home-grid">
+      <div className="home-side">
       <section className="card dark stack-sm" style={{ padding: 22, borderRadius: 20 }}>
         <span className="label muted">Patrimonio total</span>
         {byCurrency.size === 0 && <span className="big">—</span>}
@@ -90,8 +92,10 @@ export default async function Home() {
         </section>
       )}
 
+      </div>
+      <div className="home-main">
       <h2 className="h2" style={{ fontSize: 18 }}>Mis carteras</h2>
-      <div className="stack">
+      <div className="stack cards-grid">
         {views.map((v) => (
           <Link key={v.portfolio.id} href={`/carteras/${v.portfolio.id}`} className="card card-link stack">
             <div className="row" style={{ alignItems: "flex-start" }}>
@@ -130,6 +134,9 @@ export default async function Home() {
             <span className="small muted" style={{ lineHeight: 1.4 }}>Subí el resumen o los balances de cualquier broker o banco: Excel, CSV o PDF.</span>
           </div>
         </Link>
+      </div>
+
+      </div>
       </div>
 
       {stale.map((v) => (

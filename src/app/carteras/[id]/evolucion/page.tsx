@@ -18,8 +18,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const rows = [...points].reverse();
 
   return (
-    <main className="page with-nav">
+    <main className="page wide with-nav">
       <TopBar title="Evolución" subtitle={v.portfolio.name} back={`/carteras/${id}`} />
+      <div className="dash">
+      <div className="dash-main">
       <section className="card stack">
         <h2 className="h2">Cuenta vs aportes vs {v.benchmark.symbol}</h2>
         <EvolutionChart points={points} currency={cur} benchmark={v.benchmark.symbol} />
@@ -35,6 +37,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           </p>
         )}
       </section>
+      </div>
+      <div className="dash-side">
       <h2 className="h2">Detalle</h2>
       <div className="card table-wrap" style={{ padding: 0, maxHeight: 420, overflowY: "auto" }}>
         <table className="table">
@@ -56,6 +60,8 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         </table>
       </div>
       <p className="xs muted" style={{ margin: 0 }}>“·” = corte cargado de un documento; el resto es calculado.</p>
+      </div>
+      </div>
     </main>
   );
 }

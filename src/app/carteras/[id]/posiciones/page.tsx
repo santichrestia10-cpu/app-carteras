@@ -13,7 +13,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const tradeCounts: Record<string, number> = {};
   v.transactions.forEach((t) => { if (t.symbol) tradeCounts[t.symbol] = (tradeCounts[t.symbol] ?? 0) + 1; });
   return (
-    <main className="page with-nav">
+    <main className="page wide with-nav">
       <TopBar title="Posiciones" subtitle={`${v.portfolio.name} · ${v.valuation.positions.length} abiertas`} back={`/carteras/${id}`} />
       <PositionsList key={`${q.tipo ?? ""}-${q.orden ?? ""}-${q.ver ?? ""}`} portfolioId={id} currency={v.portfolio.base_currency} positions={v.valuation.positions} notes={v.notes} tradeCounts={tradeCounts}
         initialType={q.tipo ?? ""} initialSort={q.orden ?? "value"} initialOpen={q.ver ?? null} />

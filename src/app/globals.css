@@ -224,3 +224,54 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .summary-points.warn .summary-n { background: var(--warn-bg); color: #b45309; }
 .chip[aria-current="page"] { background: var(--ink); border-color: var(--ink); color: #fff !important; }
 .ai-card { display: flex; flex-direction: column; gap: 12px; border: 1px solid #d9e0f5; background: linear-gradient(180deg, #f5f7fe 0%, var(--surface) 70%); }
+
+/* ---------- Estructura por pantalla (en el celular todo va en una columna) ---------- */
+.home-grid, .home-side, .home-main, .dash, .dash-main, .dash-side, .sum-grid { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sum-side, .sum-main { display: contents; }
+.sum-actions { display: flex; gap: 10px; order: 99; }
+.bottom-nav .desk-only { display: none; }
+
+/* ---------- Escritorio: barra lateral, más ancho y contenido en columnas ---------- */
+@media (min-width: 1024px) {
+  .app { max-width: 1240px; }
+  .page { width: 100%; max-width: 640px; margin: 0 auto; padding: 28px 32px 48px; gap: 20px; }
+  .page.wide { max-width: none; }
+  .page.with-nav { width: auto; margin: 0 0 0 232px; max-width: 760px; padding-bottom: 48px; }
+  .page.with-nav.wide { max-width: none; }
+  .page.with-fab { padding-bottom: 48px; }
+  .topbar .title { font-size: 20px; font-family: var(--display); }
+
+  /* La navegación de la cartera pasa a ser una barra lateral fija */
+  .bottom-nav { top: 0; bottom: 0; right: auto; left: max(0px, calc(50% - 620px)); width: 232px; max-width: none; transform: none; display: flex; flex-direction: column; gap: 2px; padding: 26px 14px 24px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--bg); overflow-y: auto; }
+  .bottom-nav a { flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px; font-size: 14px; border-radius: 10px; color: var(--muted); }
+  .bottom-nav a:hover { background: rgba(14, 23, 38, 0.05); color: var(--ink); }
+  .bottom-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+  .bottom-nav .desk-only { display: flex; }
+  .bottom-nav .nav-brand { gap: 10px; padding: 2px 10px 18px; font-family: var(--display); font-size: 19px; font-weight: 600; color: var(--ink); }
+  .bottom-nav .nav-brand:hover { background: none; }
+  .bottom-nav .nav-back { font-size: 13px; gap: 8px; }
+  .bottom-nav .nav-label { padding: 18px 12px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .bottom-nav .nav-sep { height: 1px; flex: none; margin: 10px 10px; background: var(--line); }
+  /* "Compartir" queda al pie de la barra lateral */
+  .share-fab { left: calc(max(0px, 50% - 620px) + 16px); bottom: 24px; width: 200px !important; justify-content: center; }
+
+  /* Tarjetas en dos columnas (carteras, posiciones, movimientos) */
+  .cards-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+
+  /* Inicio: patrimonio y resumen a la izquierda (quedan a la vista), carteras a la derecha */
+  .home-grid { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 28px; align-items: start; }
+  .home-side { position: sticky; top: 24px; }
+
+  /* Cartera y evolución: lo principal a la izquierda, el detalle a la derecha */
+  .dash { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
+  .dash-side { position: sticky; top: 24px; }
+
+  /* Resumen ejecutivo: de un vistazo a la izquierda, la lectura a la derecha */
+  .sum-grid { display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .sum-side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 24px; min-width: 0; }
+  .sum-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .sum-actions { order: 0; }
+
+  /* Las hojas que suben desde abajo en el celular acá son ventanas centradas */
+  .sheet { margin: auto; border-radius: 20px; max-width: 520px; box-shadow: 0 20px 60px rgba(14, 23, 38, 0.25); }
+}

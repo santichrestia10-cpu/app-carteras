@@ -9,7 +9,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const portfolios = await listPortfolios();
   const scope = de && portfolios.some((p) => p.id === de) ? de : "todo";
   return (
-    <main className="page">
+    <main className="page wide">
       <TopBar title="Resumen ejecutivo" subtitle="Lo importante, en un minuto" back="/" />
       <ExecutiveSummary key={scope} scope={scope} options={[...(portfolios.length > 1 ? [{ id: "todo", name: "Todo el patrimonio" }] : []), ...portfolios.map((p) => ({ id: p.id, name: p.name }))]} />
     </main>

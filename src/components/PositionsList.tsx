@@ -66,7 +66,7 @@ export default function PositionsList({ portfolioId, currency, positions, notes,
           <option value="az">A-Z</option>
         </select>
       </div>
-      <div className="stack" style={{ gap: 10 }}>
+      <div className="stack cards-grid" style={{ gap: 10 }}>
         {rows.map((p) => (
           <article key={p.symbol} id={`pos-${p.symbol}`} className={`card stack-sm${open === p.symbol ? " selected" : ""}`} style={{ padding: "14px 16px" }}>
             <button type="button" onClick={() => setOpen(open === p.symbol ? null : p.symbol)} aria-expanded={open === p.symbol}
