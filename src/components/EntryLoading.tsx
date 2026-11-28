@@ -1,0 +1,33 @@
+"use client";
+import { useEffect, useState } from "react";
+import { APP_NAME, SLOGAN } from "@/lib/brand";
+import Skeleton from "./Skeleton";
+
+/** Ya se mostró la portada en esta visita: las siguientes esperas usan el esqueleto. */
+let entered = false;
+
+/**
+ * Lo que se ve mientras carga una pantalla. Al entrar a la app: la portada, con
+ * el logo que se dibuja y el lema. Después, al moverse entre pantallas: el
+ * esqueleto de siempre, para no repetir la portada en cada toque.
+ */
+export default function EntryLoading({ blocks }: { blocks?: number[] }) {
+  const [first] = useState(() => !entered);
+  useEffect(() => { entered = true; }, []);
+  return first ? <Splash /> : <Skeleton blocks={blocks} />;
+}
+
+export function Splash() {
+  return (
+    <main className="splash" role="status" aria-label={`Cargando ${APP_NAME}`}>
+      <svg className="splash-logo" viewBox="0 0 512 512" width="92" height="92" aria-hidden="true">
+        <rect width="512" height="512" rx="112" fill="#0e1726" />
+        <path className="splash-line" pathLength={1} d="M104 344 L216 232 L296 296 L408 168" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
+        <path className="splash-arrow" pathLength={1} d="M320 168 H408 V256" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="splash-name">{APP_NAME}</span>
+      <span className="splash-slogan">{SLOGAN}</span>
+      <span className="splash-bar" aria-hidden="true"><span /></span>
+    </main>
+  );
+}

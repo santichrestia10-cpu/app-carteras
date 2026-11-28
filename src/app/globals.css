@@ -164,3 +164,26 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .guide-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: #eef2ff; color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
 .guide-link:hover { background: #e0e7ff; }
 .guide-select { width: auto; max-width: 55%; height: 36px; font-size: 13px; padding: 0 8px; border-radius: 10px; flex: none; }
+
+/* Portada de carga: el logo se dibuja y aparece el lema */
+.splash { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 24px 12vh; text-align: center; }
+.splash-logo { border-radius: 21px; box-shadow: 0 14px 34px rgba(14, 23, 38, 0.22); margin-bottom: 18px; }
+.splash-name { font-family: var(--display); font-size: 30px; font-weight: 600; letter-spacing: -0.02em; }
+.splash-slogan { color: var(--muted); font-size: 16px; }
+.splash-bar { width: 132px; height: 3px; margin-top: 26px; border-radius: 999px; background: #e3e6ec; overflow: hidden; }
+.splash-bar > span { display: block; width: 40%; height: 100%; border-radius: 999px; background: var(--accent); }
+.splash-line, .splash-arrow { stroke-dasharray: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .splash-logo { animation: splash-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both, splash-breathe 2.4s ease-in-out 1.3s infinite; }
+  .splash-line { stroke-dashoffset: 1; animation: splash-draw 0.75s ease-out 0.15s forwards; }
+  .splash-arrow { stroke-dashoffset: 1; animation: splash-draw 0.3s ease-out 0.8s forwards; }
+  .splash-name { animation: splash-rise 0.45s ease-out 0.25s both; }
+  .splash-slogan { animation: splash-rise 0.45s ease-out 0.5s both; }
+  .splash-bar { animation: splash-rise 0.4s ease-out 0.8s both; }
+  .splash-bar > span { animation: splash-slide 1.25s ease-in-out 0.8s infinite; }
+}
+@keyframes splash-pop { from { opacity: 0; transform: scale(0.82); } to { opacity: 1; transform: scale(1); } }
+@keyframes splash-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.035); } }
+@keyframes splash-draw { to { stroke-dashoffset: 0; } }
+@keyframes splash-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes splash-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }

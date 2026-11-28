@@ -1,4 +1,4 @@
-import Skeleton from "@/components/Skeleton";
+import EntryLoading from "@/components/EntryLoading";
 export default function Loading() {
-  return <Skeleton blocks={[200, 84, 84, 180]} />;
+  return <EntryLoading blocks={[200, 84, 84, 180]} />;
 }
