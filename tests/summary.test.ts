@@ -6,6 +6,7 @@ vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create }; } 
 
 import { buildFacts, factsText, sanitizeSummary, writeSummary } from "../src/lib/summary";
 import { plain } from "../src/lib/summaryPdf";
+import { figures, slices } from "../src/lib/summaryView";
 
 type Pos = { symbol: string; value: number; costBasis: number | null; changePct?: number | null };
 const view = (name: string, currency: string, positions: Pos[], cash: number, over: Partial<PortfolioView> = {}): PortfolioView => {
@@ -76,9 +77,14 @@ describe("redacción con IA (API simulada)", () => {
   beforeEach(() => { create.mockReset(); process.env.ANTHROPIC_API_KEY = "test"; });
 
   it("devuelve titular, puntos y avisos, recortados a lo pedido", async () => {
-    create.mockResolvedValueOnce(reply({ headline: "  La cartera vale US$ 1.000. ", highlights: ["a", "b", "c", "d", "e", "f", ""], watch: ["x", "y", "z", "w"] }));
+    const pt = (title: string, text: string) => ({ title, text });
+    create.mockResolvedValueOnce(reply({ headline: "  La cartera vale US$ 1.000. ", highlights: [pt("Qué movió el día.", " a "), pt("B", "b"), "c suelto", pt("D", "d"), pt("E", "e"), pt("F", "")], watch: [pt("X", "x"), pt("Y", "y"), pt("Z", "z")] }));
     const t = await writeSummary(facts());
-    expect(t).toEqual({ headline: "La cartera vale US$ 1.000.", highlights: ["a", "b", "c", "d"], watch: ["x", "y"] });
+    expect(t).toEqual({
+      headline: "La cartera vale US$ 1.000.",
+      highlights: [pt("Qué movió el día", "a"), pt("B", "b"), pt("", "c suelto"), pt("D", "d")],
+      watch: [pt("X", "x"), pt("Y", "y")],
+    });
     const sent = create.mock.calls[0][0];
     expect(sent.messages[0].content).toContain("Valor total: US$ 1.000.");
     expect(sent.messages[0].content).toContain("No recomiendes comprar, vender ni rebalancear");
@@ -90,12 +96,33 @@ describe("redacción con IA (API simulada)", () => {
     create.mockResolvedValueOnce(reply("no puedo"));
     expect(await writeSummary(facts())).toBeNull();
     expect(sanitizeSummary({ headline: "", highlights: ["a"] })).toBeNull();
+    expect(sanitizeSummary({ headline: "Hola", highlights: [{ title: "Sin texto" }] })).toBeNull();
   });
 
   it("sin clave de IA no se llama a nadie", async () => {
     delete process.env.ANTHROPIC_API_KEY;
     expect(await writeSummary(facts())).toBeNull();
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("orden del resumen", () => {
+  it("el gráfico junta en «Otros» lo que pesa menos de 2%", () => {
+    const f = buildFacts([view("Raco", "USD", [{ symbol: "AAA", value: 600, costBasis: 500 }], 400)], false)!;
+    f.composition = [
+      { key: "stock", label: "Acciones", value: 626, weight: 0.626 }, { key: "cash", label: "Liquidez", value: 368, weight: 0.368 },
+      { key: "bond", label: "Bonos", value: 3, weight: 0.003 }, { key: "fund", label: "Fondos", value: 2, weight: 0.002 }, { key: "etf", label: "ETF", value: 1, weight: 0.001 },
+    ];
+    const s = slices(f);
+    expect(s.map((x) => x.label)).toEqual(["Acciones", "Liquidez", "Otros"]);
+    expect(s[2].weight).toBeCloseTo(0.006, 6);
+    expect(s[0].color).toBe("#1e40af");
+  });
+
+  it("las cifras van de la más importante a la menos, con su aclaración", () => {
+    const f = buildFacts([view("Raco", "USD", [{ symbol: "AAA", value: 600, costBasis: 500 }, { symbol: "BBB", value: 300, costBasis: 320 }], 100)], false, "2026-11-28")!;
+    expect(figures(f).map((x) => x.k)).toEqual(["Resultado vs aportes", "Resultado no realizado", "Liquidez", "Dividendos e intereses 2026", "Contra SPY"]);
+    expect(figures(f)[2]).toMatchObject({ v: "US$ 100", sub: "10,0% del total" });
   });
 });
 

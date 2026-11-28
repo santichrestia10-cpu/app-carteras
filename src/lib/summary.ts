@@ -26,7 +26,7 @@ export interface SummaryFacts {
   income: number;
   taxes: number;
   benchmark: { symbol: string; diff: number } | null;
-  composition: { label: string; value: number; weight: number }[];
+  composition: { key: string; label: string; value: number; weight: number }[];
   top: { symbol: string; portfolio: string | null; value: number; weight: number; pnlPct: number | null; dayPct: number | null }[];
   positions: number;
   portfolios: { name: string; platform: string | null; total: number; weight: number; lastCut: string | null; daysSinceDocument: number | null }[];
@@ -34,10 +34,16 @@ export interface SummaryFacts {
   excluded: string[];
 }
 
+/** Un punto del resumen: un título de pocas palabras y una oración que lo explica. */
+export interface SummaryPoint {
+  title: string;
+  text: string;
+}
+
 export interface SummaryText {
   headline: string;
-  highlights: string[];
-  watch: string[];
+  highlights: SummaryPoint[];
+  watch: SummaryPoint[];
 }
 
 const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((s, x) => s + (x ?? 0), 0);
@@ -67,7 +73,7 @@ export function buildFacts(views: PortfolioView[], all: boolean, today = new Dat
 
   const groups = new Map<string, number>();
   used.forEach((v) => v.valuation.byAssetType.forEach((g) => groups.set(g.key, (groups.get(g.key) ?? 0) + g.value)));
-  const composition = [...groups].map(([k, value]) => ({ label: ASSET_TYPE_LABEL[k as keyof typeof ASSET_TYPE_LABEL] ?? k, value, weight: total ? value / total : 0 })).sort((a, b) => b.value - a.value);
+  const composition = [...groups].map(([k, value]) => ({ key: k, label: ASSET_TYPE_LABEL[k as keyof typeof ASSET_TYPE_LABEL] ?? k, value, weight: total ? value / total : 0 })).sort((a, b) => b.value - a.value);
 
   const all_positions = used.flatMap((v) => v.valuation.positions.filter((p) => p.value != null && p.value > 0).map((p) => ({
     symbol: p.symbol, portfolio: used.length > 1 ? v.portfolio.name : null, value: p.value!, weight: total ? p.value! / total : 0, pnlPct: p.pnlPct, dayPct: p.changePct,
@@ -113,40 +119,58 @@ export function factsText(f: SummaryFacts): string {
 
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 
+const POINT = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    title: { type: "string", description: "De 2 a 4 palabras, sin cifras." },
+    text: { type: "string", description: "Una oración corta que lo explica." },
+  },
+  required: ["title", "text"],
+} as const;
+
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
     headline: { type: "string", description: "Una sola oración con lo más importante del momento." },
-    highlights: { type: "array", items: { type: "string" }, description: "3 o 4 puntos, una oración corta cada uno." },
-    watch: { type: "array", items: { type: "string" }, description: "Hasta 2 puntos para revisar. Vacío si no hay nada relevante." },
+    highlights: { type: "array", items: POINT, description: "3 puntos (4 como máximo)." },
+    watch: { type: "array", items: POINT, description: "Hasta 2 puntos para revisar. Vacío si no hay nada relevante." },
   },
   required: ["headline", "highlights", "watch"],
 } as const;
 
 const INSTRUCTIONS = `Sos analista de un family office y escribís el resumen ejecutivo de una cartera de inversiones
-para su dueño. Te paso las cifras ya calculadas.
+para su dueño. Te paso las cifras ya calculadas. El lector ve al lado las cifras clave y un gráfico de la composición:
+tu texto no las repite, las explica.
 
 Reglas:
-- Español rioplatense neutro, tono profesional y directo. Sin saludos, sin adjetivos de relleno.
+- Español rioplatense neutro, claro y directo. Oraciones simples, sin metáforas, sin jerga y sin adjetivos de relleno.
 - Usá solo las cifras que te doy y copialas exactamente como figuran (mismo formato). No calcules ni estimes cifras nuevas.
 - Es un resumen ejecutivo: corto y preciso. Elegí lo que más importa y dejá afuera lo demás.
-- "headline": una oración (hasta 25 palabras) con el estado general: cuánto vale y cómo viene.
-- "highlights": 3 o 4 puntos de una oración corta (hasta 22 palabras) con lo que más pesa: resultado, qué explica la
-  variación del día, dónde está concentrada la plata, ingresos. Cada punto, una idea distinta; no repitas el titular.
-- "watch": hasta 2 puntos de una oración corta sobre cosas a revisar que surjan de los datos: concentración alta en una
+- "headline": una oración (hasta 20 palabras) con la idea principal: cómo viene la cartera. Como mucho dos cifras.
+- "highlights": 3 puntos (4 como máximo). Cada uno con "title" de 2 a 4 palabras, sin cifras (ej. "Qué movió el día",
+  "Dónde está concentrada", "Ingresos del año") y "text" de una sola oración (hasta 18 palabras) con una o dos cifras.
+  Cada punto, una idea distinta: qué explica el resultado, qué movió el día, dónde está concentrada la plata, ingresos.
+- "watch": hasta 2 puntos con el mismo formato sobre cosas a revisar que surjan de los datos: concentración alta en una
   posición o cartera, mucha o muy poca liquidez, una cartera con el último corte de hace más de 30 días, costos o
   aportes sin cargar. Si no hay nada relevante, dejalo vacío.
 - No recomiendes comprar, vender ni rebalancear, y no hagas pronósticos: describí hechos y señalá qué mirar.
-- Si un dato falta ("sin dato", "no cargados"), no lo inventes: omitilo o mencionalo en "watch".`;
+- Si un dato falta ("sin dato", "no cargados"), no lo inventes: omitilo o mencionalo en "watch".
+- Antes de responder, releé cada oración: tiene que entenderse sola y a la primera.`;
 
 const clean = (s: unknown, max: number) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 export function sanitizeSummary(raw: unknown): SummaryText | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const list = (v: unknown, n: number) => (Array.isArray(v) ? v.map((x) => clean(x, 320)).filter(Boolean).slice(0, n) : []);
-  const headline = clean(r.headline, 320);
+  const list = (v: unknown, n: number): SummaryPoint[] => (Array.isArray(v) ? v : []).map((x) => {
+    // Acepta también un texto suelto, por si la IA no arma el par título + texto.
+    if (typeof x === "string") return { title: "", text: clean(x, 260) };
+    const o = (x ?? {}) as Record<string, unknown>;
+    return { title: clean(o.title, 48).replace(/[.:]$/, ""), text: clean(o.text, 260) };
+  }).filter((x) => x.text).slice(0, n);
+  const headline = clean(r.headline, 260);
   const highlights = list(r.highlights, 4);
   if (!headline || !highlights.length) return null;
   return { headline, highlights, watch: list(r.watch, 2) };
@@ -169,7 +193,7 @@ export async function writeSummary(facts: SummaryFacts): Promise<SummaryText | n
     // Si el modelo no acepta el formato estructurado, se pide JSON plano una vez.
     if ((e as { status?: number }).status !== 400) return null;
     try {
-      const res = await client.messages.create({ model: MODEL, max_tokens: 1200, messages: [{ role: "user", content: `${content}\n\nRespondé SOLO con un objeto JSON con las claves "headline" (texto), "highlights" (lista de textos) y "watch" (lista de textos).` }] });
+      const res = await client.messages.create({ model: MODEL, max_tokens: 1200, messages: [{ role: "user", content: `${content}\n\nRespondé SOLO con un objeto JSON con las claves "headline" (texto), "highlights" y "watch" (listas de objetos con "title" y "text").` }] });
       return parse(res);
     } catch {
       return null;
