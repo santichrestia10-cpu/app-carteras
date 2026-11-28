@@ -27,9 +27,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
           Semana a semana, calculado con tus movimientos y el precio de cierre de cada viernes. “{v.benchmark.symbol}” es cuánto valdría
           haber invertido cada aporte en ese índice el mismo día.
         </p>
-        {note && <p className="xs" style={{ margin: 0, color: "#b45309" }}>{note}</p>}
+        {note && <p className="xs" style={{ margin: 0, color: "var(--warn-text)" }}>{note}</p>}
         {missing.length > 0 && (
-          <p className="xs" style={{ margin: 0, color: "#b45309" }}>
+          <p className="xs" style={{ margin: 0, color: "var(--warn-text)" }}>
             Completando precios históricos de {missing.join(", ")} (el proveedor gratis da 8 por minuto). Se actualiza solo en un minuto.
             <AutoRefresh seconds={65} />
           </p>

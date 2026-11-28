@@ -162,7 +162,7 @@ function Donut({ slices: list, currency }: { slices: Slice[]; currency: string }
     <figure className="summary-chart">
       <svg viewBox="0 0 42 42" role="img" aria-label={`Composición: ${list.map((s) => `${s.label} ${pct(s.weight, false)}`).join(", ")}`}>
         {arcs.map((s) => (
-          <circle key={s.label} cx="21" cy="21" r={r} fill="none" stroke={s.color} strokeWidth="6.5"
+          <circle key={s.label} cx="21" cy="21" r={r} fill="none" stroke={s.tone} strokeWidth="6.5"
             strokeDasharray={`${Math.max(s.share - 0.6, 0.2)} ${100 - Math.max(s.share - 0.6, 0.2)}`} strokeDashoffset={25 - s.start} />
         ))}
         <text x="21" y="20.2" textAnchor="middle" className="summary-chart-top">{pct(list[0].weight, false)}</text>
@@ -172,7 +172,7 @@ function Donut({ slices: list, currency }: { slices: Slice[]; currency: string }
         <span className="xs muted" style={{ textTransform: "uppercase", letterSpacing: "0.06em" }}>Dónde está la plata</span>
         {list.map((s) => (
           <div key={s.label} className="row small">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}><i className="dot" style={{ background: s.color }} /><span className="ellipsis">{s.label}</span></span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}><i className="dot" style={{ background: s.tone }} /><span className="ellipsis">{s.label}</span></span>
             <span className="num" style={{ flex: "none" }}><span className="muted xs summary-wide">{money(s.value, currency)} </span><b>{pct(s.weight, false)}</b></span>
           </div>
         ))}

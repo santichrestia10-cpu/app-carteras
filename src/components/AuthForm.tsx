@@ -91,7 +91,7 @@ export default function AuthForm({ mode }: { mode: "login" | "registro" }) {
   return (
     <main className="page" style={{ paddingTop: 64 }}>
       <div className="stack">
-        <div style={{ width: 52, height: 52, borderRadius: 14, background: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "center" }}><Logo /></div>
+        <div style={{ width: 52, height: 52, borderRadius: 14, background: "var(--logo-bg)", display: "flex", alignItems: "center", justifyContent: "center" }}><Logo /></div>
         <h1 style={{ fontFamily: "var(--display)", fontSize: 32, letterSpacing: "-0.02em" }}>{mode === "login" ? "Carteras" : "Crear cuenta"}</h1>
         <p className="muted" style={{ margin: 0, fontSize: 16, lineHeight: 1.45 }}>Todas tus carteras de inversión, de cualquier broker, en una sola vista.</p>
       </div>

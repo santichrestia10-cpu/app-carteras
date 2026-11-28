@@ -139,7 +139,7 @@ function Detail({ p, currency, portfolioId, note, trades }: { p: ValuedPosition;
             </div>
           </>
         ) : (
-          <span className="small" style={{ whiteSpace: "pre-wrap", lineHeight: 1.5, color: note ? "#374151" : "var(--muted)" }}>{note || "Sin notas."}</span>
+          <span className="small" style={{ whiteSpace: "pre-wrap", lineHeight: 1.5, color: note ? "var(--ink-soft)" : "var(--muted)" }}>{note || "Sin notas."}</span>
         )}
       </div>
       <Link href={`/carteras/${portfolioId}/movimientos?ticker=${encodeURIComponent(p.symbol)}`} className="btn" style={{ height: 40, fontSize: 13 }}>Operaciones ({trades})</Link>

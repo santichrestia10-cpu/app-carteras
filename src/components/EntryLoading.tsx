@@ -23,7 +23,7 @@ export function Splash({ decorative = false }: { decorative?: boolean }) {
   return (
     <Tag className="splash" {...(decorative ? {} : { role: "status", "aria-label": `Cargando ${APP_NAME}` })}>
       <svg className="splash-logo" viewBox="0 0 512 512" width="92" height="92" aria-hidden="true">
-        <rect width="512" height="512" rx="112" fill="#0e1726" />
+        <rect width="512" height="512" rx="112" style={{ fill: "var(--logo-bg)" }} />
         <path className="splash-line" pathLength={1} d="M104 344 L216 232 L296 296 L408 168" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
         <path className="splash-arrow" pathLength={1} d="M320 168 H408 V256" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" />
       </svg>

@@ -309,7 +309,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
 
           {!mixed && ready.otherPortfolio && (
             <section className="notice" style={{ display: "flex", gap: 10 }}>
-              <span style={{ color: "#b45309", flex: "none" }}><Alert size={20} /></span>
+              <span style={{ color: "var(--warn-text)", flex: "none" }}><Alert size={20} /></span>
               <span><b>¿Estos archivos son de esta cartera?</b> Ningún activo coincide con lo que ya tenía cargado. Si son de otra cuenta, no confirmes: cargalos en su propia cartera.</span>
             </section>
           )}
@@ -337,14 +337,14 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
 
           {jump != null && Math.abs(jump) > 0.4 && ready.previous && (
             <section className="notice" style={{ display: "flex", gap: 10 }}>
-              <span style={{ color: "#b45309", flex: "none" }}><Alert size={20} /></span>
+              <span style={{ color: "var(--warn-text)", flex: "none" }}><Alert size={20} /></span>
               <span>El valor pasa de {money(ready.previous.total, currency)} (corte del {date(ready.previous.asOf)}) a {money(ready.total, currency)} ({pct(jump)}). Si no hubo un movimiento grande, revisá que los archivos sean de esta cartera antes de confirmar.</span>
             </section>
           )}
 
           {issues.map((i, k) => (
             <section key={k} className="notice stack-sm" style={{ gap: 10 }}>
-              <div style={{ display: "flex", gap: 10 }}><span style={{ color: "#b45309", flex: "none" }}><Alert size={20} /></span><span>{describeIssue(i, qty, (n) => money(n, currency))}</span></div>
+              <div style={{ display: "flex", gap: 10 }}><span style={{ color: "var(--warn-text)", flex: "none" }}><Alert size={20} /></span><span>{describeIssue(i, qty, (n) => money(n, currency))}</span></div>
               {(i.kind === "split" || i.kind === "reverse_split") && (
                 <div style={{ display: "flex", gap: 8 }}>
                   <button type="button" className={`btn ${splits[i.symbol] ? "dark" : ""}`} style={{ flex: 1, height: 44 }} onClick={() => setSplits({ ...splits, [i.symbol]: true })}>Sí, registrarlo</button>
@@ -407,9 +407,9 @@ function Warnings({ list }: { list: string[] }) {
   if (!list.length) return null;
   return (
     <>
-      <span className="xs" style={{ color: "#b45309", whiteSpace: "normal", lineHeight: 1.45 }}>{list[0]}</span>
+      <span className="xs" style={{ color: "var(--warn-text)", whiteSpace: "normal", lineHeight: 1.45 }}>{list[0]}</span>
       {list.length > 1 && (
-        <details className="xs" style={{ color: "#b45309", whiteSpace: "normal" }}>
+        <details className="xs" style={{ color: "var(--warn-text)", whiteSpace: "normal" }}>
           <summary style={{ cursor: "pointer" }}>Ver {list.length - 1} nota{list.length > 2 ? "s" : ""} más</summary>
           <ul style={{ margin: "6px 0 0", paddingLeft: 16, display: "flex", flexDirection: "column", gap: 4 }}>
             {list.slice(1).map((w, j) => <li key={j}>{w}</li>)}

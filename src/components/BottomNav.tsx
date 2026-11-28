@@ -19,7 +19,7 @@ export default function BottomNav({ id }: { id: string }) {
     <nav className="bottom-nav" aria-label="Secciones de la cartera">
       {/* Solo en pantallas anchas, donde la navegación pasa a ser una barra lateral. */}
       <Link href="/" className="nav-brand desk-only" aria-label={`${APP_NAME}: ir al inicio`}>
-        <svg viewBox="0 0 512 512" width="30" height="30" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0e1726" /><path d="M104 344 L216 232 L296 296 L408 168" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><path d="M320 168 H408 V256" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <svg viewBox="0 0 512 512" width="30" height="30" aria-hidden="true"><rect width="512" height="512" rx="112" style={{ fill: "var(--logo-bg)" }} /><path d="M104 344 L216 232 L296 296 L408 168" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><path d="M320 168 H408 V256" fill="none" stroke="#fff" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /></svg>
         <span>{APP_NAME}</span>
       </Link>
       <Link href="/" className="nav-back desk-only"><Back size={16} />Mis carteras</Link>

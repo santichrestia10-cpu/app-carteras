@@ -123,12 +123,12 @@ export default async function Home() {
             )}
             <div className="row xs muted">
               <span>{v.lastSnapshot ? `Último corte: ${date(v.lastSnapshot.as_of)}` : "Sin documentos cargados"}</span>
-              <span style={{ color: "#b45309", fontWeight: 500 }}>{v.lastSnapshot ? "Actualizar" : "Cargar"}</span>
+              <span style={{ color: "var(--warn-text)", fontWeight: 500 }}>{v.lastSnapshot ? "Actualizar" : "Cargar"}</span>
             </div>
           </Link>
         ))}
 
-        <Link href="/carteras/nueva" className="card-link" style={{ border: "1.5px dashed #b8c0cc", borderRadius: 16, padding: "20px 16px", display: "flex", gap: 14, alignItems: "center" }}>
+        <Link href="/carteras/nueva" className="card-link" style={{ border: "1.5px dashed var(--dash)", borderRadius: 16, padding: "20px 16px", display: "flex", gap: 14, alignItems: "center" }}>
           <div className="icon-btn" style={{ width: 40, height: 40, color: "var(--accent)" }}><Plus size={18} /></div>
           <div className="stack-sm" style={{ gap: 3 }}>
             <span className="strong">Agregar cartera</span>
@@ -142,7 +142,7 @@ export default async function Home() {
 
       {stale.map((v) => (
         <div key={v.portfolio.id} className="card" style={{ display: "flex", gap: 12, alignItems: "center", marginTop: "auto" }}>
-          <span style={{ color: "#b45309" }}><Clock size={20} /></span>
+          <span style={{ color: "var(--warn-text)" }}><Clock size={20} /></span>
           <span className="small" style={{ lineHeight: 1.4 }}>{v.portfolio.name} no recibe documentos hace {v.daysSinceDocument} días. Los dividendos e intereses de ese período no están incluidos.</span>
         </div>
       ))}

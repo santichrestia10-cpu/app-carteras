@@ -3,6 +3,7 @@ import { useState } from "react";
 import { signOut } from "@/app/actions";
 import { authError } from "@/lib/authErrors";
 import { createClient } from "@/lib/supabase/browser";
+import ThemePicker from "@/components/ThemePicker";
 
 /** Cuenta del usuario: cambiar la contraseña (también después de "olvidé mi contraseña") y cerrar sesión. */
 export default function AccountPanel({ email, name }: { email: string; name: string }) {
@@ -30,6 +31,8 @@ export default function AccountPanel({ email, name }: { email: string; name: str
         <b>{name || email}</b>
         {name && <span className="small muted">{email}</span>}
       </section>
+
+      <ThemePicker />
 
       <form className="card stack" onSubmit={change}>
         <h2 className="h2">Elegir una contraseña nueva</h2>

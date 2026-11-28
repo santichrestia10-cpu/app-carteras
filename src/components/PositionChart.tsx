@@ -114,29 +114,29 @@ export default function PositionChart({ input, currency }: { input: ChartInput; 
       </div>
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: "block", touchAction: "pan-y" }} role="img" aria-label={`Evolución de ${symbol}`}>
         <defs>
-          <linearGradient id={`g-${symbol}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={up ? "#15803d" : "#b42318"} stopOpacity="0.18" /><stop offset="1" stopColor={up ? "#15803d" : "#b42318"} stopOpacity="0" /></linearGradient>
+          <linearGradient id={`g-${symbol}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" style={{ stopColor: up ? "var(--pos)" : "var(--neg)" }} stopOpacity="0.18" /><stop offset="1" style={{ stopColor: up ? "var(--pos)" : "var(--neg)" }} stopOpacity="0" /></linearGradient>
         </defs>
         <polygon points={area} fill={`url(#g-${symbol})`} />
         {costLine != null && (
-          <g><line x1={m.l} x2={W - m.r} y1={costLine} y2={costLine} stroke="#9aa3af" strokeDasharray="4 4" strokeWidth="1" />
-            <text x={W - m.r} y={costLine - 4} textAnchor="end" fontSize="10" fill="#6b7280">costo</text></g>
+          <g><line x1={m.l} x2={W - m.r} y1={costLine} y2={costLine} stroke="var(--c2)" strokeDasharray="4 4" strokeWidth="1" />
+            <text x={W - m.r} y={costLine - 4} textAnchor="end" fontSize="10" fill="var(--muted)">costo</text></g>
         )}
         <polyline points={path} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
         {markers.map((mk, i) => (
           <g key={i}>
-            <circle cx={mk.x} cy={mk.y} r="5.5" fill={mk.type === "buy" ? "#15803d" : "#b42318"} stroke="#fff" strokeWidth="1.5" />
-            <text x={mk.x} y={mk.y + 3} textAnchor="middle" fontSize="7" fontWeight="700" fill="#fff">{mk.type === "buy" ? "C" : "V"}</text>
+            <circle cx={mk.x} cy={mk.y} r="5.5" fill={mk.type === "buy" ? "var(--pos)" : "var(--neg)"} stroke="var(--surface)" strokeWidth="1.5" />
+            <text x={mk.x} y={mk.y + 3} textAnchor="middle" fontSize="7" fontWeight="700" fill="var(--surface)">{mk.type === "buy" ? "C" : "V"}</text>
           </g>
         ))}
-        {hover != null && <line x1={X(h.date)} x2={X(h.date)} y1={m.t} y2={H - m.b} stroke="#9aa3af" strokeWidth="1" />}
+        {hover != null && <line x1={X(h.date)} x2={X(h.date)} y1={m.t} y2={H - m.b} stroke="var(--c2)" strokeWidth="1" />}
         {hover != null && <circle cx={X(h.date)} cy={Y(key(h))} r="4" fill={color} />}
-        <text x={m.l} y={H - 4} fontSize="10" fill="#6b7280">{date(pts[0].date)}</text>
-        <text x={W - m.r} y={H - 4} fontSize="10" fill="#6b7280" textAnchor="end">Hoy</text>
+        <text x={m.l} y={H - 4} fontSize="10" fill="var(--muted)">{date(pts[0].date)}</text>
+        <text x={W - m.r} y={H - 4} fontSize="10" fill="var(--muted)" textAnchor="end">Hoy</text>
         <rect x="0" y="0" width={W} height={H} fill="transparent" onPointerMove={move} onPointerDown={move} onPointerLeave={() => setHover(null)} />
       </svg>
       <div className="xs muted" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <span><i className="dot" style={{ background: "#15803d" }} /> C compra</span>
-        <span><i className="dot" style={{ background: "#b42318" }} /> V venta</span>
+        <span><i className="dot" style={{ background: "var(--pos)" }} /> C compra</span>
+        <span><i className="dot" style={{ background: "var(--neg)" }} /> V venta</span>
         {costLine != null && <span>– – costo total</span>}
       </div>
     </div>
