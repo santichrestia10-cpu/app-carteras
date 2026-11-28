@@ -169,7 +169,7 @@ function Donut({ slices: list, currency }: { slices: Slice[]; currency: string }
         {list.map((s) => (
           <div key={s.label} className="row small">
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}><i className="dot" style={{ background: s.color }} /><span className="ellipsis">{s.label}</span></span>
-            <span className="num" style={{ flex: "none" }}><b>{pct(s.weight, false)}</b> <span className="muted xs">{money(s.value, currency)}</span></span>
+            <span className="num" style={{ flex: "none" }}><span className="muted xs summary-wide">{money(s.value, currency)} </span><b>{pct(s.weight, false)}</b></span>
           </div>
         ))}
       </figcaption>

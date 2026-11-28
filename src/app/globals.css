@@ -212,7 +212,8 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .summary-chart figcaption { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
 .summary-chart-top { font-family: var(--display); font-size: 6.4px; font-weight: 600; fill: var(--ink); }
 .summary-chart-sub { font-size: 2.9px; fill: var(--muted); }
-@media (max-width: 420px) { .summary-chart { flex-direction: column; align-items: stretch; } .summary-chart svg { align-self: center; } }
+/* En el celular la leyenda muestra nombre y porcentaje; el monto aparece cuando hay lugar. */
+@media (max-width: 560px) { .summary-wide { display: none; } .summary-chart { gap: 14px; padding: 12px; } .summary-chart svg { width: 116px; height: 116px; } }
 .summary-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .summary-figures > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; }
 .summary-figures .strong { font-size: 16px; font-family: var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
