@@ -99,7 +99,7 @@ export default function SummaryChart({ points, currency, benchmark, evolutionHre
           {invested != null && <Line k="Invertido" v={money(invested, currency)} />}
           {p.cash != null && <Line k="Efectivo" v={money(p.cash, currency)} />}
           {p.contributions != null && <Line k="Aportes" v={money(p.contributions, currency)} />}
-          {net != null && <Line k="Resultado vs aportes" v={`${moneySigned(net, currency)} (${pct(p.contributions ? net / p.contributions : null)})`} cls={tone(net)} />}
+          {net != null && <Line k="Resultado vs aportes" v={`${moneySigned(net, currency)}${p.contributions != null && p.contributions > 0 ? ` (${pct(net / p.contributions)})` : ""}`} cls={tone(net)} />}
           {vsB != null && <Line k={`Vs ${benchmark}`} v={moneySigned(vsB, currency)} cls={tone(vsB)} />}
         </div>
         {p.top && p.top.length > 0 && (

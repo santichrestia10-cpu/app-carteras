@@ -99,7 +99,7 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
           )}
 
           <div className="grid2">
-            <Sheet title="Resultado vs aportes" card={<Kpi label="Resultado vs aportes" value={v.net != null ? moneySigned(v.net, cur) : "—"} sub={v.net != null ? pct(v.netPct) : "Cargá los aportes"} toneValue={v.net} />}>
+            <Sheet title="Resultado vs aportes" card={<Kpi label="Resultado vs aportes" value={v.net != null ? moneySigned(v.net, cur) : "—"} sub={v.net == null ? "Cargá los aportes" : v.netPct != null ? pct(v.netPct) : "Se retiró más de lo aportado"} toneValue={v.net} />}>
               <p className="small muted" style={{ marginTop: 0 }}>Cuánto vale hoy la cuenta comparado con la plata que pusiste.</p>
               <KV k="Valor actual" v={money(val.total, cur)} />
               <KV k={`Aportes (${count("deposit")})`} v={money(deposits, cur)} />
@@ -145,7 +145,7 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
               <p className="small muted" style={{ marginTop: 0 }}>Qué hubiera pasado si cada aporte se invertía en {v.benchmark.symbol} el mismo día.</p>
               <KV k="Aportes netos" v={money(v.contributions, cur)} />
               <KV k={`Valor en ${v.benchmark.symbol}`} v={`${money(v.benchmark.value, cur)} (${pct(v.benchmark.value != null && v.contributions ? v.benchmark.value / v.contributions - 1 : null)})`} />
-              <KV k="Valor real de la cuenta" v={`${money(val.total, cur)} (${pct(v.netPct)})`} />
+              <KV k="Valor real de la cuenta" v={`${money(val.total, cur)}${v.netPct != null ? ` (${pct(v.netPct)})` : ""}`} />
               <KV k="Diferencia" v={moneySigned(v.benchmark.diff, cur)} cls={tone(v.benchmark.diff)} total />
               <SheetLinks links={[[`${base}/evolucion`, "Ver la comparación semana a semana"]]} />
             </Sheet>
@@ -188,9 +188,9 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
             </div>
             {val.positions.slice(0, 5).map((p) => (
               <Link key={p.symbol} href={`${base}/posiciones?ver=${encodeURIComponent(p.symbol)}`} className="list-row tap" style={{ textDecoration: "none", color: "inherit" }}>
-                <span className="strong" style={{ width: 64 }}>{p.symbol}</span>
-                <span className="small muted" style={{ flex: 1 }}>{pct(p.weight, false)}</span>
-                <span className="num small">{money(p.value, cur)}</span>
+                <span className="strong ellipsis" style={{ flex: 1 }} title={p.symbol}>{p.symbol}</span>
+                <span className="small muted num" style={{ flex: "none", width: 52, textAlign: "right" }}>{pct(p.weight, false)}</span>
+                <span className="num small" style={{ flex: "none", minWidth: 76, textAlign: "right" }}>{money(p.value, cur)}</span>
                 <span className={`num xs ${tone(p.pnlPct)}`} style={{ width: 60, textAlign: "right" }}>{pct(p.pnlPct)}</span>
               </Link>
             ))}

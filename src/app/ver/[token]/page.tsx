@@ -46,7 +46,7 @@ export default async function Shared({ params }: { params: Promise<{ token: stri
       </section>
 
       <div className="grid2">
-        <Kpi label="Resultado vs aportes" value={v.net != null ? moneySigned(v.net, cur) : "—"} sub={pct(v.netPct)} t={v.net} />
+        <Kpi label="Resultado vs aportes" value={v.net != null ? moneySigned(v.net, cur) : "—"} sub={v.netPct != null ? pct(v.netPct) : ""} t={v.net} />
         <Kpi label="P&L no realizado" value={moneySigned(val.unrealized, cur)} sub={`${pct(val.unrealizedPct)} sobre costo`} t={val.unrealized} />
         <Kpi label="Liquidez" value={money(val.cash, cur)} sub={val.total ? `${pct(val.cash / val.total, false)} de la cartera` : ""} />
         <Kpi label={`Vs ${v.benchmark.symbol} (mismos aportes)`} value={v.benchmark.diff != null ? moneySigned(v.benchmark.diff, cur) : "—"} sub={v.benchmark.value != null ? `${v.benchmark.symbol}: ${money(v.benchmark.value, cur)}` : ""} t={v.benchmark.diff} />
@@ -69,9 +69,9 @@ export default async function Shared({ params }: { params: Promise<{ token: stri
           <article key={p.symbol} className="card stack-sm" style={{ padding: "14px 16px", gap: 10 }}>
             <div className="row" style={{ alignItems: "flex-start" }}>
               <div className="stack-sm" style={{ gap: 3, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span className="strong" style={{ fontSize: 18, fontFamily: "var(--display)" }}>{p.symbol}</span>
-                  <span className="tag"><i className="dot" style={{ background: colorFor(p.assetType) }} />{ASSET_TYPE_LABEL[p.assetType]}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <span className="strong ellipsis" style={{ fontSize: 18, fontFamily: "var(--display)" }} title={p.symbol}>{p.symbol}</span>
+                  <span className="tag" style={{ flex: "none" }}><i className="dot" style={{ background: colorFor(p.assetType) }} />{ASSET_TYPE_LABEL[p.assetType]}</span>
                 </div>
                 <span className="xs muted ellipsis">{p.name ?? ""}</span>
               </div>

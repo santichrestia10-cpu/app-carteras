@@ -74,9 +74,9 @@ export default function PositionsList({ portfolioId, currency, positions, notes,
               {/* Encabezado: ticker, tipo y valor */}
               <div className="row" style={{ alignItems: "flex-start" }}>
                 <div className="stack-sm" style={{ gap: 3, minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span className="strong" style={{ fontSize: 18, fontFamily: "var(--display)" }}>{p.symbol}</span>
-                    <span className="tag"><i className="dot" style={{ background: colorFor(p.assetType) }} />{ASSET_TYPE_LABEL[p.assetType]}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    <span className="strong ellipsis" style={{ fontSize: 18, fontFamily: "var(--display)" }} title={p.symbol}>{p.symbol}</span>
+                    <span className="tag" style={{ flex: "none" }}><i className="dot" style={{ background: colorFor(p.assetType) }} />{ASSET_TYPE_LABEL[p.assetType]}</span>
                   </div>
                   <span className="xs muted ellipsis">{p.name ?? ""}</span>
                 </div>

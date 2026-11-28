@@ -131,7 +131,8 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean; cli
     valuation,
     contributions,
     net,
-    netPct: net != null && contributions ? net / contributions : null,
+    // Con aportes netos negativos (se retiró más de lo que entró) el porcentaje no dice nada.
+    netPct: net != null && contributions != null && contributions > 0 ? net / contributions : null,
     benchmark: { value: bench, diff: bench != null ? valuation.total - bench : null, symbol: portfolio.benchmark },
     notes: Object.fromEntries((notes ?? []).map((x) => [x.symbol, x.body])),
     changeSinceLast,

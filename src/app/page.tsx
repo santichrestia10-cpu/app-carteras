@@ -97,7 +97,7 @@ export default async function Home() {
               <div className="row small"><span className="muted">Hoy</span><span className={`strong ${tone(v.valuation.dayChange)}`}>{moneySigned(v.valuation.dayChange, v.portfolio.base_currency)} ({pct(v.valuation.dayChangePct)})</span></div>
             )}
             {v.net != null && (
-              <div className="row small"><span className="muted">vs aportes</span><span className={`strong ${tone(v.net)}`}>{moneySigned(v.net, v.portfolio.base_currency)} ({pct(v.netPct)})</span></div>
+              <div className="row small"><span className="muted">vs aportes</span><span className={`strong ${tone(v.net)}`}>{moneySigned(v.net, v.portfolio.base_currency)}{v.netPct != null ? ` (${pct(v.netPct)})` : ""}</span></div>
             )}
             <div className="row xs muted">
               <span>{v.lastSnapshot ? `Último corte: ${date(v.lastSnapshot.as_of)}` : "Sin documentos cargados"}</span>
