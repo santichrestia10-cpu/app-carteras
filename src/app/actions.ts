@@ -58,6 +58,17 @@ export async function setPlatform(id: string, platform: string) {
   revalidatePath(`/carteras/${id}`, "layout");
 }
 
+/** Activa o desactiva el reporte mensual por mail del usuario. */
+export async function setMonthlyReport(on: boolean): Promise<FormState> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: "Tu sesión venció. Volvé a ingresar." };
+  const { error } = await supabase.from("report_prefs").upsert({ owner: user.id, monthly: on, updated_at: new Date().toISOString() });
+  if (error) return { error: "No se pudo guardar. Probá de nuevo en un rato." };
+  revalidatePath("/cuenta");
+  return { ok: true };
+}
+
 export async function deletePortfolio(id: string) {
   const supabase = await createClient();
   await supabase.from("portfolios").delete().eq("id", id);

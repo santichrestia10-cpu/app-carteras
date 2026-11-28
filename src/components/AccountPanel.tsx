@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/browser";
 import ThemePicker from "@/components/ThemePicker";
 
 /** Cuenta del usuario: cambiar la contraseña (también después de "olvidé mi contraseña") y cerrar sesión. */
-export default function AccountPanel({ email, name }: { email: string; name: string }) {
+export default function AccountPanel({ email, name, children }: { email: string; name: string; children?: React.ReactNode }) {
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,8 @@ export default function AccountPanel({ email, name }: { email: string; name: str
       </section>
 
       <ThemePicker />
+
+      {children}
 
       <form className="card stack" onSubmit={change}>
         <h2 className="h2">Elegir una contraseña nueva</h2>
