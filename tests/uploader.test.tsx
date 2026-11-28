@@ -164,4 +164,40 @@ describe("pantalla de carga", () => {
     await waitFor(() => expect(to("/combinar")).toHaveLength(2));
     expect((to("/combinar")[1].body as { documentIds: string[] }).documentIds).toEqual(["11111111-1111-4111-8111-111111111111"]);
   });
+
+  it("archivos de cuentas distintas: no deja confirmar hasta elegir cuáles van", async () => {
+    const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222";
+    handler = (c) => {
+      if (c.url.endsWith("/combinar") && !(c.body instanceof FormData)) {
+        const ids = c.body.documentIds as string[];
+        const mixed = ids.length === 2 ? [
+          { documentIds: [A], files: ["holdings.xlsx"], symbols: ["NU", "MSFT"], platform: "Interactive Brokers", asOf: "2026-11-26" },
+          { documentIds: [B], files: ["movimientos.pdf"], symbols: ["NVDA", "MU"], platform: null, asOf: "2026-11-27" },
+        ] : [];
+        return { json: { ...analysis(ids), accounts: mixed } };
+      }
+      return happy(c);
+    };
+    mount();
+    choose(f("holdings.xlsx"), f("movimientos.pdf", "pdf", "application/pdf"));
+    await screen.findByText(/parecen de cuentas distintas/);
+    expect(screen.queryByText("Confirmar y actualizar cartera")).toBeNull();
+    expect(screen.queryByText("Lo que encontramos")).toBeNull();
+    fireEvent.click(screen.getAllByText("Usar solo este archivo")[0]);
+    await screen.findByText("Lo que encontramos");
+    expect(screen.queryByText(/parecen de cuentas distintas/)).toBeNull();
+    expect(screen.queryByText("movimientos.pdf")).toBeNull();
+    expect((to("/combinar").at(-1)!.body as { documentIds: string[] }).documentIds).toEqual([A]);
+    expect(screen.getByText("Confirmar y actualizar cartera")).toBeTruthy();
+  });
+
+  it("cuentas distintas: se puede seguir con todos si son de la misma", async () => {
+    handler = (c) => (c.url.endsWith("/combinar") && !(c.body instanceof FormData)
+      ? { json: { ...analysis(c.body.documentIds as string[]), accounts: [{ documentIds: ["a"], files: ["x"], symbols: [], platform: null, asOf: null }, { documentIds: ["b"], files: ["y"], symbols: [], platform: null, asOf: null }] } }
+      : happy(c));
+    mount();
+    choose(f("holdings.xlsx"), f("movimientos.pdf", "pdf", "application/pdf"));
+    fireEvent.click(await screen.findByText(/Son de la misma cuenta/));
+    expect(await screen.findByText("Confirmar y actualizar cartera")).toBeTruthy();
+  });
 });

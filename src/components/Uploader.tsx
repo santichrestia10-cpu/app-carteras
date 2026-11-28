@@ -14,6 +14,8 @@ import { Alert, Check, Upload } from "./icons";
 type Analysis = {
   documents: DocSummary[]; batch: CanonicalImport; history: HistoryPoint[]; reconciliation: Reconciliation; previousAsOf: string | null;
   total: number | null; previous: { asOf: string; total: number } | null;
+  accounts?: { documentIds: string[]; files: string[]; symbols: string[]; platform: string | null; asOf: string | null }[];
+  otherPortfolio?: boolean;
 };
 type Status = "preparing" | "uploading" | "reading" | "done" | "error";
 type Item = { key: string; original: File; name: string; ai: boolean; status: Status; startedAt: number; doc?: DocSummary; error?: string };
@@ -38,6 +40,8 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
   const [asOf, setAsOf] = useState("");
   const [splits, setSplits] = useState<Record<string, boolean>>({});
   const [cashGap, setCashGap] = useState(false);
+  /** Carga (lista de archivos) para la que el usuario dijo "son de la misma cuenta". */
+  const [sameAccount, setSameAccount] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const slots = useRef({ running: 0, waiting: [] as (() => void)[] });
   const alive = useRef(new Set<string>());
@@ -187,6 +191,10 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
   // Aviso si el valor cambia mucho respecto del último corte sin aportes o retiros que lo expliquen.
   const flows = ready?.reconciliation.newTransactions.filter((t) => t.type === "deposit" || t.type === "withdrawal").reduce((s, t) => s + (t.amount ?? 0), 0) ?? 0;
   const jump = ready?.total != null && ready.previous && ready.previous.total > 0 ? (ready.total - flows) / ready.previous.total - 1 : null;
+  // Archivos de cuentas distintas en la misma carga: no se puede confirmar hasta resolverlo.
+  const accounts = ready?.accounts ?? [];
+  const mixed = accounts.length > 1 && sameAccount !== idsKey;
+  const keepOnly = (ids: string[]) => items.filter((i) => i.doc && !ids.includes(i.doc.id) && accounts.some((g) => g.documentIds.includes(i.doc!.id))).forEach((i) => remove(i.key));
   const step = ready ? 2 : 1;
   const secs = (i: Item) => Math.max(0, Math.round((now - i.startedAt) / 1000));
 
@@ -277,6 +285,33 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
             <div className="notice small">{failedItems.length === 1 ? "Un archivo no se pudo leer" : `${failedItems.length} archivos no se pudieron leer`}: podés confirmar con el resto o reintentarlo arriba.</div>
           )}
 
+          {mixed && (
+            <section className="error stack" role="alert" style={{ gap: 12 }}>
+              <div style={{ display: "flex", gap: 10 }}>
+                <span style={{ flex: "none" }}><Alert size={20} /></span>
+                <span><b>Estos archivos parecen de cuentas distintas.</b> No tienen ningún activo en común, así que juntarlos daría una cartera que no existe. Elegí cuáles son de esta cartera.</span>
+              </div>
+              {accounts.map((g, k) => (
+                <div key={k} className="card stack-sm" style={{ gap: 8, padding: 12, color: "var(--ink)" }}>
+                  <span className="small strong" style={{ whiteSpace: "normal" }}>{g.files.join(" + ")}</span>
+                  <span className="xs muted" style={{ whiteSpace: "normal", lineHeight: 1.45 }}>
+                    {[g.platform, g.asOf ? `al ${date(g.asOf)}` : null].filter(Boolean).join(" · ")}{g.platform || g.asOf ? " · " : ""}{g.symbols.join(", ")}{g.symbols.length >= 6 ? "…" : ""}
+                  </span>
+                  <button type="button" className="btn" style={{ height: 44 }} onClick={() => keepOnly(g.documentIds)}>Usar solo {g.files.length === 1 ? "este archivo" : "estos archivos"}</button>
+                </div>
+              ))}
+              <button type="button" className="link-btn" style={{ alignSelf: "center", padding: 0 }} onClick={() => setSameAccount(idsKey)}>Son de la misma cuenta: seguir con todos</button>
+            </section>
+          )}
+
+          {!mixed && ready.otherPortfolio && (
+            <section className="notice" style={{ display: "flex", gap: 10 }}>
+              <span style={{ color: "#b45309", flex: "none" }}><Alert size={20} /></span>
+              <span><b>¿Estos archivos son de esta cartera?</b> Ningún activo coincide con lo que ya tenía cargado. Si son de otra cuenta, no confirmes: cargalos en su propia cartera.</span>
+            </section>
+          )}
+
+          {!mixed && <>
           <section className="card stack">
             <h2 className="h2">Lo que encontramos</h2>
             <div className="stack-sm small" style={{ gap: 0 }}>
@@ -354,6 +389,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
           {needsDate && <span className="xs" style={{ textAlign: "center", color: "var(--neg)" }}>Indicá la fecha del corte (el día al que corresponden las tenencias) para poder guardarlo.</span>}
           {futureDate && <span className="xs" style={{ textAlign: "center", color: "var(--neg)" }}>La fecha del corte no puede ser futura.</span>}
           {b.holdings.length > 0 && asOf && !futureDate && <span className="xs muted" style={{ textAlign: "center" }}>Se guarda como corte del {date(asOf)}. Si algo falla, no se cambia nada.</span>}
+          </>}
         </>
       )}
       {items.length > 0 && !saving && <button type="button" className="link-btn" style={{ alignSelf: "center" }} onClick={restart}>Empezar de nuevo</button>}

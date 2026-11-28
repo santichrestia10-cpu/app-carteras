@@ -8,6 +8,7 @@ import "server-only";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mergeDocuments, parseDocument, PARSER_VERSION } from "./import/pipeline";
+import { matchesPortfolio, splitByAccount } from "./import/accounts";
 import { txKey } from "./keys";
 import { CanonicalImportSchema, HistoryPointSchema, type CanonicalImport, type DocumentKind, type HistoryPoint, type ParsedDocument, type Transaction } from "./model";
 import { convertImport, foreignCurrencies } from "./fx";
@@ -176,7 +177,15 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
   const rec = reconcile(prev, keys, batch, stored);
   const { data: lastSnap } = await db.from("snapshots").select("as_of, total_value").eq("portfolio_id", portfolioId).not("total_value", "is", null).order("as_of", { ascending: false }).limit(1).maybeSingle();
   const total = batch.holdings.length ? value(buildState({ asOf: batch.asOf ?? "", holdings: batch.holdings }, []), {}).total : null;
+  // ¿Se mezclaron archivos de cuentas distintas, o son de otra cartera?
+  const accounts = splitByAccount(docs).map((g) => ({ documentIds: g.indexes.map((i) => docs[i].id), files: g.files, symbols: g.symbols, platform: g.platform, asOf: g.asOf }));
+  const held = batch.holdings.filter((h) => h.assetType !== "cash").map((h) => h.symbol);
+  const incoming = held.length ? held : batch.transactions.flatMap((t) => (t.symbol && (t.type === "buy" || t.type === "sell") ? [t.symbol] : []));
+  const known = [...(prev?.holdings ?? []).filter((h) => h.assetType !== "cash").map((h) => h.symbol), ...stored.flatMap((t) => (t.symbol ? [t.symbol] : []))];
   return {
+    accounts,
+    /** Nada de lo que se carga coincide con lo que la cartera ya tiene. */
+    otherPortfolio: !matchesPortfolio(incoming, known),
     documents: docs.map((d) => summarize(d.id, d, false, alreadyLoaded(byId.get(d.id)!))),
     batch,
     history,
