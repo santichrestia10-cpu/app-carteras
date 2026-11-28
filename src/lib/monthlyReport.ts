@@ -1,7 +1,11 @@
 import "server-only";
 /**
  * Reporte mensual: el día 1 se arma el resumen ejecutivo de todo el patrimonio de cada usuario que lo
- * activó, se guarda (historial para comparar mes contra mes) y se le manda por mail con el PDF.
+ * activó, se guarda (historial para comparar mes contra mes) y se le avisa con una notificación para
+ * que lo vea en la app o lo descargue en PDF.
+ *
+ * Decisión de Jorge (28/11/2026): por ahora NO se manda por mail. El envío por mail quedó armado
+ * (`mailReport`, `src/lib/mail.ts`) y se activa solo cuando se carguen las variables SMTP en Vercel.
  *
  * Las cifras las calcula la app y la IA solo redacta, igual que en el resumen de la pantalla.
  */
@@ -10,17 +14,13 @@ import { APP_NAME, APP_URL, SLOGAN } from "./brand";
 import { loadPortfolio, type PortfolioView } from "./data";
 import { money, moneySigned, pct } from "./format";
 import { mailConfigured, sendMail, type Mail } from "./mail";
+import { periodLabel, periodOf } from "./period";
+import { sendToUser, type PushMessage } from "./push";
 import { buildFacts, writeSummary, type SummaryFacts, type SummaryText } from "./summary";
 
 export interface Built { facts: SummaryFacts; text: SummaryText | null }
 
-/** El mes que cierra: el reporte del 1/12 es el de noviembre ("2026-11"). */
-export function periodOf(today: string): string {
-  const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() - 1);
-  return d.toISOString().slice(0, 7);
-}
-export const periodLabel = (period: string) => new Date(`${period}-15T12:00:00Z`).toLocaleDateString("es-AR", { month: "long", year: "numeric", timeZone: "UTC" });
+export { periodLabel, periodOf };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -64,6 +64,11 @@ export function reportEmail({ facts: f, text: t, period, previousTotal }: Built 
   return { subject: `Tu resumen de ${month}: ${money(f.total, c)}`, html, text };
 }
 
+/** El aviso que llega al dispositivo. No lleva montos: una notificación se ve con la pantalla bloqueada. */
+export function reportPush(period: string, id: string): PushMessage {
+  return { title: `Tu reporte de ${periodLabel(period)} está listo`, body: "Tocá para verlo en la app o descargarlo en PDF.", url: `/reportes/${id}`, tag: `reporte-${period}` };
+}
+
 /** El mismo PDF que se descarga desde la pantalla del resumen. */
 export async function reportPdf({ facts, text }: Built): Promise<Buffer> {
   const { summaryPdf } = await import("./summaryPdf");
@@ -91,19 +96,21 @@ export interface MonthlyDeps {
   /** Cuánto tiempo puede usar esta pasada antes de dejar el resto para la siguiente. */
   budgetMs?: number;
   build?: typeof buildForOwner;
+  /** Aviso al dispositivo; devuelve a cuántos dispositivos llegó. */
+  notify?: (db: SupabaseClient, owner: string, msg: PushMessage) => Promise<number>;
   send?: typeof mailReport;
   canSend?: () => boolean;
   now?: () => number;
 }
 
 /**
- * Una pasada del envío mensual. Se puede llamar muchas veces: cada usuario recibe un solo reporte por mes
- * (la fila se guarda antes de enviar y es única por usuario y mes).
+ * Una pasada del armado mensual. Se puede llamar muchas veces: cada usuario recibe un solo reporte por mes
+ * (la fila se guarda antes de avisar y es única por usuario y mes).
  */
-export async function runMonthly({ db, today = new Date().toISOString().slice(0, 10), budgetMs = 40_000, build = buildForOwner, send = mailReport, canSend = mailConfigured, now = Date.now }: MonthlyDeps) {
+export async function runMonthly({ db, today = new Date().toISOString().slice(0, 10), budgetMs = 40_000, build = buildForOwner, notify = sendToUser, send = mailReport, canSend = mailConfigured, now = Date.now }: MonthlyDeps) {
   const started = now();
   const period = periodOf(today);
-  const out = { period, sent: 0, saved: 0, empty: 0, failed: 0, pending: 0 };
+  const out = { period, saved: 0, notified: 0, sent: 0, empty: 0, failed: 0, pending: 0 };
   const [{ data: prefs, error }, { data: done }] = await Promise.all([
     db.from("report_prefs").select("owner").eq("monthly", true),
     db.from("reports").select("owner").eq("period", period),
@@ -120,9 +127,13 @@ export async function runMonthly({ db, today = new Date().toISOString().slice(0,
       const { data: last } = await db.from("reports").select("facts").eq("owner", owner).lt("period", period).order("period", { ascending: false }).limit(1).maybeSingle();
       const previousTotal = (last?.facts as SummaryFacts | undefined)?.total ?? null;
       const { data: row, error: insertError } = await db.from("reports").insert({ owner, period, facts: built.facts, text: built.text }).select("id").single();
-      if (insertError || !row) continue; // otra pasada lo guardó primero: no se manda dos veces
+      if (insertError || !row) continue; // otra pasada lo guardó primero: no se avisa dos veces
       out.saved++;
-      if (!canSend()) { await db.from("reports").update({ email_error: "El envío de mails no está configurado." }).eq("id", row.id); continue; }
+      // Aviso al dispositivo. Quien no tiene notificaciones activadas lo ve igual en el Inicio, como un cartel.
+      const devices = await notify(db, owner, reportPush(period, row.id as string)).catch(() => 0);
+      if (devices > 0) { await db.from("reports").update({ notified_at: new Date().toISOString() }).eq("id", row.id); out.notified++; }
+      // Mail: solo si alguna vez se configura el envío.
+      if (!canSend()) continue;
       const { data: user } = await db.auth.admin.getUserById(owner);
       const to = user?.user?.email;
       if (!to) { await db.from("reports").update({ email_error: "El usuario no tiene mail." }).eq("id", row.id); continue; }

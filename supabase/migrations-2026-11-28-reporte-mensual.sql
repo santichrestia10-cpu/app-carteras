@@ -1,4 +1,5 @@
--- Reporte mensual por mail: preferencia de cada usuario, historial de reportes y envío automático el día 1.
+-- Reporte mensual: preferencia de cada usuario, historial de reportes y armado automático el día 1,
+-- con aviso por notificación (y por mail, cuando esté configurado).
 
 -- Quién quiere recibirlo (apagado por defecto: cada usuario lo activa en "Mi cuenta").
 create table if not exists public.report_prefs (
@@ -18,10 +19,15 @@ create table if not exists public.reports (
   facts jsonb not null,
   text jsonb,
   created_at timestamptz not null default now(),
+  -- Cuándo se le avisó por notificación y cuándo lo abrió (mientras no lo abre, el Inicio muestra un cartel).
+  notified_at timestamptz,
+  seen_at timestamptz,
   emailed_at timestamptz,
   email_error text,
   unique (owner, period)
 );
+alter table public.reports add column if not exists notified_at timestamptz;
+alter table public.reports add column if not exists seen_at timestamptz;
 alter table public.reports enable row level security;
 drop policy if exists "dueño lee" on public.reports;
 create policy "dueño lee" on public.reports for select using (owner = auth.uid());

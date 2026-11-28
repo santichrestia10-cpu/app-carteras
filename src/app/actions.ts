@@ -7,7 +7,7 @@ import { rateFunction } from "@/lib/fxRates";
 import type { Transaction } from "@/lib/model";
 import { txKey } from "@/lib/keys";
 import { TX_TYPES } from "@/lib/model";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 
 export type FormState = { error?: string; ok?: boolean } | undefined;
 
@@ -67,6 +67,17 @@ export async function setMonthlyReport(on: boolean): Promise<FormState> {
   if (error) return { error: "No se pudo guardar. Probá de nuevo en un rato." };
   revalidatePath("/cuenta");
   return { ok: true };
+}
+
+/** Marca un reporte mensual como visto (deja de aparecer el cartel del Inicio). */
+export async function markReportSeen(id: string) {
+  const supabase = await createClient();
+  // La seguridad por fila solo devuelve el reporte si es del usuario; recién ahí se marca con el cliente de servicio.
+  const { data } = await supabase.from("reports").select("id, seen_at").eq("id", id).maybeSingle();
+  if (!data || data.seen_at) return;
+  await createServiceClient()?.from("reports").update({ seen_at: new Date().toISOString() }).eq("id", id);
+  revalidatePath("/");
+  revalidatePath("/reportes");
 }
 
 export async function deletePortfolio(id: string) {

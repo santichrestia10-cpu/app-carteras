@@ -8,6 +8,7 @@ import { colorFor } from "@/components/colors";
 import { PrivacyToggle } from "@/components/Privacy";
 import SegBar from "@/components/SegBar";
 import SummaryPicker from "@/components/SummaryPicker";
+import { periodLabel } from "@/lib/period";
 
 /** Hasta cuántas carteras se muestra un botón por cartera en la tarjeta del resumen con IA. */
 const AI_CHIPS = 3;
@@ -18,6 +19,8 @@ export default async function Home() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   const portfolios = await listPortfolios();
+  // Reporte mensual todavía sin abrir: se avisa acá aunque el dispositivo no tenga notificaciones activadas.
+  const { data: newReport } = await supabase.from("reports").select("id, period").is("seen_at", null).order("period", { ascending: false }).limit(1).maybeSingle();
   const views = (await Promise.all(portfolios.map((p) => loadPortfolio(p.id, { benchmark: false })))).filter((v) => v != null);
   const withData = views.filter((v) => v.valuation.total > 0);
   const byCurrency = new Map<string, number>();
@@ -47,6 +50,17 @@ export default async function Home() {
           <Link href="/cuenta" className="icon-btn" aria-label="Mi cuenta" title="Mi cuenta"><User size={20} /></Link>
         </div>
       </header>
+
+      {newReport && (
+        <Link href={`/reportes/${newReport.id}`} className="report-banner">
+          <span className="report-banner-dot" aria-hidden="true" />
+          <span className="stack-sm" style={{ gap: 2, minWidth: 0, flex: 1 }}>
+            <b>Tu reporte de {periodLabel(newReport.period as string)} está listo</b>
+            <span className="xs">Miralo acá o descargalo en PDF.</span>
+          </span>
+          <span className="strong small" style={{ flex: "none" }}>Ver <span aria-hidden="true">→</span></span>
+        </Link>
+      )}
 
       <div className="home-grid">
       <div className="home-side">

@@ -328,6 +328,14 @@ html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55),
 .order-row:first-child { border-top: 0; padding-top: 0; }
 .order-row:last-child { padding-bottom: 0; }
 
+/* Cartel del Inicio: hay un reporte mensual nuevo */
+.report-banner { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; text-decoration: none; color: var(--ink); background: var(--accent-soft); border: 1px solid var(--accent); }
+.report-banner:hover { background: var(--accent-soft-2); }
+.report-banner > span:last-child { color: var(--accent); }
+.report-banner-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); flex: none; box-shadow: 0 0 0 4px var(--accent-soft-2); }
+/* Avisos dentro de otra tarjeta */
+.push-bare { padding-top: 12px; border-top: 1px solid var(--line-soft); }
+
 /* Interruptor (sí / no) */
 .switch { flex: none; width: 50px; height: 30px; border-radius: 999px; border: 1px solid var(--field-line); background: var(--line); padding: 3px; cursor: pointer; display: flex; transition: background 0.15s; }
 .switch span { width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }

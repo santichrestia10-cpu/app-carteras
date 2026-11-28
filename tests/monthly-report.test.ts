@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
-import { periodLabel, periodOf, reportEmail, reportPdf, runMonthly, type Built } from "../src/lib/monthlyReport";
+import { periodLabel, periodOf, reportEmail, reportPdf, reportPush, runMonthly, type Built } from "../src/lib/monthlyReport";
 import type { SummaryFacts } from "../src/lib/summary";
 
 const facts = (total = 767347): SummaryFacts => ({
@@ -67,36 +67,45 @@ describe("reporte mensual", () => {
     expect((await reportPdf(built())).subarray(0, 5).toString()).toBe("%PDF-");
   });
 
-  it("manda uno por usuario que lo activó y no repite si se vuelve a correr", async () => {
+  it("el aviso no muestra montos y lleva directo al reporte", () => {
+    const p = reportPush("2026-11", "abc");
+    expect(p.title).toBe("Tu reporte de noviembre de 2026 está listo");
+    expect(p.url).toBe("/reportes/abc");
+    expect(`${p.title} ${p.body}`).not.toMatch(/\$|US|\d{1,3}\.\d{3}/);
+  });
+
+  it("arma uno por usuario que lo activó, avisa por notificación y no repite si se vuelve a correr", async () => {
     const { db, reports } = fakeDb(["ana", "beto"]);
+    const notify = vi.fn(async () => 1);
     const send = vi.fn(async () => {});
-    const deps = { db, today: "2026-12-01", build: async () => built(), send, canSend: () => true };
-    expect(await runMonthly(deps)).toMatchObject({ period: "2026-11", sent: 2, saved: 2, failed: 0, pending: 0 });
-    expect(send).toHaveBeenCalledWith("ana@ejemplo.com", expect.anything(), "2026-11", null);
-    expect(reports.every((r) => r.emailed_at)).toBe(true);
-    expect(await runMonthly(deps)).toMatchObject({ sent: 0, saved: 0 });
-    expect(send).toHaveBeenCalledTimes(2);
+    const deps = { db, today: "2026-12-01", build: async () => built(), notify, send, canSend: () => false };
+    expect(await runMonthly(deps)).toMatchObject({ period: "2026-11", saved: 2, notified: 2, sent: 0, failed: 0, pending: 0 });
+    expect(notify).toHaveBeenCalledWith(db, "ana", expect.objectContaining({ url: `/reportes/${reports[0].id}` }));
+    expect(reports.every((r) => r.notified_at && !r.seen_at)).toBe(true);
+    expect(send).not.toHaveBeenCalled(); // por ahora no se manda por mail
+    expect(reports.every((r) => !r.email_error)).toBe(true);
+    expect(await runMonthly(deps)).toMatchObject({ saved: 0, notified: 0 });
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 
-  it("le pasa al mail el total del reporte anterior", async () => {
-    const { db } = fakeDb(["ana"], [{ id: "viejo", owner: "ana", period: "2026-10", facts: facts(700000) }]);
-    const send = vi.fn(async () => {});
-    await runMonthly({ db, today: "2026-12-01", build: async () => built(), send, canSend: () => true });
-    expect(send).toHaveBeenCalledWith("ana@ejemplo.com", expect.anything(), "2026-11", 700000);
-  });
-
-  it("sin mails configurados guarda el reporte igual y anota por qué no se envió", async () => {
+  it("sin notificaciones activadas el reporte se guarda igual (lo va a ver en el Inicio)", async () => {
     const { db, reports } = fakeDb(["ana"]);
-    const send = vi.fn(async () => {});
-    expect(await runMonthly({ db, today: "2026-12-01", build: async () => built(), send, canSend: () => false })).toMatchObject({ saved: 1, sent: 0 });
-    expect(send).not.toHaveBeenCalled();
-    expect(reports[0].email_error).toMatch(/no está configurado/);
+    expect(await runMonthly({ db, today: "2026-12-01", build: async () => built(), notify: async () => 0, canSend: () => false })).toMatchObject({ saved: 1, notified: 0 });
+    expect(reports[0].notified_at).toBeUndefined();
   });
 
-  it("si el envío falla queda registrado y no se reintenta solo (para no mandar dos veces)", async () => {
+  it("si algún día se configura el mail, también lo manda, con el total del reporte anterior", async () => {
+    const { db, reports } = fakeDb(["ana"], [{ id: "viejo", owner: "ana", period: "2026-10", facts: facts(700000) }]);
+    const send = vi.fn(async () => {});
+    expect(await runMonthly({ db, today: "2026-12-01", build: async () => built(), notify: async () => 1, send, canSend: () => true })).toMatchObject({ saved: 1, sent: 1 });
+    expect(send).toHaveBeenCalledWith("ana@ejemplo.com", expect.anything(), "2026-11", 700000);
+    expect(reports.at(-1)!.emailed_at).toBeTruthy();
+  });
+
+  it("si el mail falla queda registrado y no se reintenta solo (para no mandar dos veces)", async () => {
     const { db, reports } = fakeDb(["ana"]);
     const send = vi.fn(async () => { throw new Error("SMTP caído"); });
-    const deps = { db, today: "2026-12-01", build: async () => built(), send, canSend: () => true };
+    const deps = { db, today: "2026-12-01", build: async () => built(), notify: async () => 1, send, canSend: () => true };
     expect(await runMonthly(deps)).toMatchObject({ saved: 1, sent: 0, failed: 1 });
     expect(reports[0].email_error).toBe("SMTP caído");
     await runMonthly(deps);
@@ -106,8 +115,8 @@ describe("reporte mensual", () => {
   it("quien no tiene datos no recibe nada, y lo que no entra en el tiempo queda para la pasada siguiente", async () => {
     const { db } = fakeDb(["ana", "beto", "caro"]);
     let t = 0;
-    const out = await runMonthly({ db, today: "2026-12-01", budgetMs: 50, now: () => t, send: async () => {}, canSend: () => true,
+    const out = await runMonthly({ db, today: "2026-12-01", budgetMs: 50, now: () => t, notify: async () => 1, canSend: () => false,
       build: async (_db, owner) => { t += 40; return owner === "ana" ? null : built(); } });
-    expect(out).toMatchObject({ empty: 1, sent: 1, pending: 1 });
+    expect(out).toMatchObject({ empty: 1, saved: 1, notified: 1, pending: 1 });
   });
 });
