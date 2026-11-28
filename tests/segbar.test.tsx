@@ -35,7 +35,7 @@ describe("barra de composición", () => {
 
   it("dentro de una tarjeta que es un link, el toque no la abre", () => {
     const open = vi.fn();
-    render(<a href="/carteras/1" onClick={open}><SegBar segments={segments} /></a>);
+    render(<a href="#cartera" onClick={open}><SegBar segments={segments} /></a>);
     tapAt(0.9);
     expect(open).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toContain("Liquidez");
