@@ -19,7 +19,6 @@ export default function UploadGuide({ portfolioId, platform, since }: { portfoli
       </div>
       <ol className="guide-list">
         {files.map((f, i) => {
-          const href = f.url ?? guide?.portal;
           return (
             <li key={i}>
               <div>
@@ -30,15 +29,14 @@ export default function UploadGuide({ portfolioId, platform, since }: { portfoli
               {f.where && <div className="xs muted">{f.where}</div>}
               {single && <div className="xs muted">Período: {since ? `desde el ${date(since)} hasta hoy` : "desde que abriste la cuenta hasta hoy"}.</div>}
               {f.fileHint && <div className="xs muted">Se descarga como <span style={{ fontFamily: "ui-monospace, monospace" }}>{f.fileHint}</span></div>}
-              {href && (
-                <a className="guide-link" href={href} target="_blank" rel="noopener noreferrer">
-                  {f.url ? "Ir a la descarga" : `Abrir ${guide!.name}`} ↗
-                </a>
-              )}
+              {f.url && <a className="guide-link" href={f.url} target="_blank" rel="noopener noreferrer">Ir a la descarga ↗</a>}
             </li>
           );
         })}
       </ol>
+      {guide?.portal && files.some((f) => !f.url) && (
+        <a className="guide-link" style={{ alignSelf: "flex-start", marginTop: 0 }} href={guide.portal} target="_blank" rel="noopener noreferrer">Abrir {guide.name} ↗</a>
+      )}
       {guide?.note && <div className="xs muted">{guide.note}</div>}
       {!guide && <div className="xs muted">Elegí la plataforma arriba para ver el nombre exacto de cada archivo y dónde descargarlo.</div>}
     </div>
