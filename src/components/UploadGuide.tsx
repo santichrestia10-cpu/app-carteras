@@ -1,21 +1,46 @@
 import { date } from "@/lib/format";
+import { findGuide, GENERIC, type GuideFile } from "@/lib/platformGuides";
+import PlatformPicker from "./PlatformPicker";
 
-/** Nombre del export en cada plataforma conocida; si no, uno genérico. */
-const NAMES: Record<string, [string, string | null, string]> = {
-  inviu: ["Tenencias (Excel, ya trae los costos)", null, "Comprobante de movimientos (PDF)"],
-  pershing: ["Holdings", "Unrealized Gain/Loss", "History"],
-  invertironline: ["Tenencia", "Resultados", "Movimientos"],
-  balanz: ["Tenencia", "Resultados", "Movimientos"],
-};
-
-export default function UploadGuide({ platform, since }: { platform: string | null; since: string | null }) {
-  const [holdings, gains, history] = NAMES[(platform ?? "").toLowerCase()] ?? ["Tenencias", "Costos", "Movimientos"];
+/**
+ * Qué subir y de dónde sacarlo, según la plataforma de la cartera: cada archivo
+ * lleva el camino de menús y un link a la pantalla de descarga (o al portal).
+ */
+export default function UploadGuide({ portfolioId, platform, since }: { portfolioId: string; platform: string | null; since: string | null }) {
+  const guide = findGuide(platform);
+  const files: GuideFile[] = guide?.files ?? GENERIC;
+  const from = since ? `desde el ${date(since)}` : "desde el inicio";
+  const single = files.length === 1;
   return (
-    <div className="card small" style={{ lineHeight: 1.6 }}>
-      <b>Subí, del mismo día:</b>
-      <div>1. {holdings} <span className="xs" style={{ color: "var(--neg)" }}>(obligatorio)</span></div>
-      {gains && <div>2. {gains}</div>}
-      <div>{gains ? 3 : 2}. {history}{since ? ` desde el ${date(since)}` : " desde el inicio"}</div>
+    <div className="card small stack-sm" style={{ lineHeight: 1.5, gap: 10 }}>
+      <div className="row" style={{ alignItems: "center", gap: 8 }}>
+        <b>{single ? "Subí este archivo:" : "Subí, del mismo día:"}</b>
+        <PlatformPicker portfolioId={portfolioId} platform={guide?.name ?? platform ?? ""} known={Boolean(guide)} />
+      </div>
+      <ol className="guide-list">
+        {files.map((f, i) => {
+          const href = f.url ?? guide?.portal;
+          return (
+            <li key={i}>
+              <div>
+                <span className="strong">{f.name}</span>
+                {f.role === "history" && <span className="muted"> {from}</span>}
+                {f.required && <span className="xs" style={{ color: "var(--neg)" }}> (obligatorio)</span>}
+              </div>
+              {f.where && <div className="xs muted">{f.where}</div>}
+              {single && <div className="xs muted">Período: {since ? `desde el ${date(since)} hasta hoy` : "desde que abriste la cuenta hasta hoy"}.</div>}
+              {f.fileHint && <div className="xs muted">Se descarga como <span style={{ fontFamily: "ui-monospace, monospace" }}>{f.fileHint}</span></div>}
+              {href && (
+                <a className="guide-link" href={href} target="_blank" rel="noopener noreferrer">
+                  {f.url ? "Ir a la descarga" : `Abrir ${guide!.name}`} ↗
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {guide?.note && <div className="xs muted">{guide.note}</div>}
+      {!guide && <div className="xs muted">Elegí la plataforma arriba para ver el nombre exacto de cada archivo y dónde descargarlo.</div>}
     </div>
   );
 }

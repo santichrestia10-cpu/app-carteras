@@ -50,6 +50,14 @@ export async function updatePortfolio(id: string, _: FormState, form: FormData):
   return { ok: true };
 }
 
+/** Guarda la plataforma de la cartera (la guía de carga depende de ella). */
+export async function setPlatform(id: string, platform: string) {
+  const value = platform.trim().slice(0, 80);
+  const supabase = await createClient();
+  await supabase.from("portfolios").update({ platform: value || null }).eq("id", id);
+  revalidatePath(`/carteras/${id}`, "layout");
+}
+
 export async function deletePortfolio(id: string) {
   const supabase = await createClient();
   await supabase.from("portfolios").delete().eq("id", id);

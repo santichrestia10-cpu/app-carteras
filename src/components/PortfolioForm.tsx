@@ -1,8 +1,8 @@
 "use client";
 import { useActionState } from "react";
 import type { FormState } from "@/app/actions";
+import { PLATFORM_NAMES as PLATFORMS } from "@/lib/platformGuides";
 
-const PLATFORMS = ["Pershing", "Interactive Brokers", "Charles Schwab", "InvertirOnline", "Balanz", "Bull Market", "Cocos Capital", "PPI", "Inviu", "Banco"];
 
 export default function PortfolioForm({ action, submitLabel, defaults }: {
   action: (s: FormState, f: FormData) => Promise<FormState>;
@@ -17,7 +17,7 @@ export default function PortfolioForm({ action, submitLabel, defaults }: {
         <label htmlFor="platform">Plataforma (opcional)</label>
         <input id="platform" name="platform" className="input" list="platforms" defaultValue={defaults?.platform ?? ""} placeholder="Broker o banco" />
         <datalist id="platforms">{PLATFORMS.map((p) => <option key={p} value={p} />)}</datalist>
-        <span className="xs muted">Se completa solo al leer el primer documento si lo dejás vacío.</span>
+        <span className="xs muted">Con la plataforma elegida, la app te muestra qué archivos subir y dónde descargarlos.</span>
       </div>
       <div className="grid2">
         <div className="field">

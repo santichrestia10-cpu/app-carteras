@@ -18,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   return (
     <main className="page">
       <TopBar title="Cargar documentos" subtitle={p.name} back={`/carteras/${id}`} />
-      <UploadGuide platform={p.platform} since={tx?.date ?? snap?.as_of ?? null} />
+      <UploadGuide portfolioId={id} platform={p.platform} since={tx?.date ?? snap?.as_of ?? null} />
       <Uploader portfolioId={id} currency={p.base_currency} aiEnabled={Boolean(process.env.ANTHROPIC_API_KEY)} />
     </main>
   );
