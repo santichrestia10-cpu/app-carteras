@@ -1,3 +1,4 @@
+import SegBar from "@/components/SegBar";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import SummaryChart from "@/components/SummaryChart";
@@ -54,7 +55,7 @@ export default async function Shared({ params }: { params: Promise<{ token: stri
 
       <section className="card stack">
         <h2 className="h2">Composición</h2>
-        <div className="bar" aria-hidden="true">{val.byAssetType.map((g) => <div key={g.key} style={{ width: `${g.weight * 100}%`, background: colorFor(g.key) }} />)}</div>
+        <SegBar segments={val.byAssetType.map((g) => ({ key: g.key, label: ASSET_TYPE_LABEL[g.key], weight: g.weight, color: colorFor(g.key), detail: money(g.value, cur) }))} />
         {val.byAssetType.map((g) => (
           <div key={g.key} className="row small" style={{ alignItems: "center" }}>
             <span style={{ display: "flex", alignItems: "center", gap: 8 }}><i className="dot" style={{ background: colorFor(g.key) }} />{ASSET_TYPE_LABEL[g.key]}</span>

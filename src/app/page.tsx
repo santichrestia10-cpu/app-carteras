@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Clock, Plus, User } from "@/components/icons";
 import { colorFor } from "@/components/colors";
 import { PrivacyToggle } from "@/components/Privacy";
+import SegBar from "@/components/SegBar";
 
 export const metadata = { title: "Mis carteras" };
 
@@ -57,9 +58,8 @@ export default async function Home() {
         })}
         {withData.length > 1 && [...byCurrency].map(([cur, total]) => (
           <div key={`mix-${cur}`} className="stack-sm" style={{ gap: 6, marginTop: 6 }}>
-            <div className="bar thin" aria-hidden="true" style={{ background: "rgba(255,255,255,.12)" }}>
-              {withData.filter((v) => v.portfolio.base_currency === cur).map((v, i) => <div key={v.portfolio.id} style={{ width: `${(v.valuation.total / total) * 100}%`, background: ["#93c5fd", "#fcd34d", "#86efac", "#f9a8d4", "#c4b5fd"][i % 5] }} />)}
-            </div>
+            <SegBar thin track="rgba(255,255,255,.12)" label="Cómo se reparte entre tus carteras"
+              segments={withData.filter((v) => v.portfolio.base_currency === cur).map((v, i) => ({ key: v.portfolio.id, label: v.portfolio.name, weight: v.valuation.total / total, color: ["#93c5fd", "#fcd34d", "#86efac", "#f9a8d4", "#c4b5fd"][i % 5], detail: money(v.valuation.total, cur) }))} />
             <div className="xs" style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", opacity: 0.85 }}>
               {withData.filter((v) => v.portfolio.base_currency === cur).map((v, i) => (
                 <span key={v.portfolio.id} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -89,9 +89,8 @@ export default async function Home() {
               <span className="strong num" style={{ fontFamily: "var(--display)", fontSize: 17 }}>{v.valuation.total ? money(v.valuation.total, v.portfolio.base_currency) : "—"}</span>
             </div>
             {v.valuation.total > 0 && (
-              <div className="bar thin" aria-label="Composición">
-                {v.valuation.byAssetType.map((g) => <div key={g.key} title={ASSET_TYPE_LABEL[g.key]} style={{ width: `${g.weight * 100}%`, background: colorFor(g.key) }} />)}
-              </div>
+              <SegBar thin label={`Composición de ${v.portfolio.name}`}
+                segments={v.valuation.byAssetType.map((g) => ({ key: g.key, label: ASSET_TYPE_LABEL[g.key], weight: g.weight, color: colorFor(g.key), detail: money(g.value, v.portfolio.base_currency) }))} />
             )}
             {v.valuation.dayChange != null && (
               <div className="row small"><span className="muted">Hoy</span><span className={`strong ${tone(v.valuation.dayChange)}`}>{moneySigned(v.valuation.dayChange, v.portfolio.base_currency)} ({pct(v.valuation.dayChangePct)})</span></div>

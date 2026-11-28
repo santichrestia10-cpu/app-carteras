@@ -1,3 +1,4 @@
+import SegBar from "@/components/SegBar";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import TopBar from "@/components/TopBar";
@@ -164,9 +165,7 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
 
           <section className="card stack">
             <h2 className="h2">Composición</h2>
-            <div className="bar" aria-hidden="true">
-              {val.byAssetType.map((g) => <div key={g.key} style={{ width: `${g.weight * 100}%`, background: colorFor(g.key) }} />)}
-            </div>
+            <SegBar segments={val.byAssetType.map((g) => ({ key: g.key, label: ASSET_TYPE_LABEL[g.key], weight: g.weight, color: colorFor(g.key), detail: money(g.value, cur) }))} />
             <div className="stack-sm" style={{ gap: 0 }}>
               {val.byAssetType.map((g) => (
                 <Link key={g.key} href={g.key === "cash" ? `${base}/movimientos` : `${base}/posiciones?tipo=${g.key}`} className="tap"

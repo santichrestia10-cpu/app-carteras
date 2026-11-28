@@ -194,3 +194,13 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .splash-overlay { position: fixed; inset: 0; z-index: 1000; background: var(--bg); animation: splash-out 0.35s ease-in 1.6s forwards; }
 @media (prefers-reduced-motion: reduce) { .splash-overlay { animation-delay: 0.7s; } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
+
+/* Barras de composición que se pueden tocar */
+.segbar { display: flex; flex-direction: column; gap: 6px; }
+.segbar-hit { padding: 10px 0; margin: -10px 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; border-radius: 6px; }
+.segbar-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.segbar .bar > div { transition: opacity 0.15s; }
+.seg-cap { display: flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 1.3; min-width: 0; }
+.seg-cap b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.seg-cap span { opacity: 0.75; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+.seg-cap .dot { flex: none; }
