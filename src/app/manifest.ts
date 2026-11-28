@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Todas tus carteras de inversión en una sola vista.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f4f5f7",
-    theme_color: "#0e1726",
+    background_color: "#0b111c",
+    theme_color: "#0b111c",
     lang: "es",
     icons: [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },

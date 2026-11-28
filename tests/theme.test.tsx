@@ -24,13 +24,14 @@ describe("modo claro u oscuro", () => {
     expect(resolveTheme("dark", false)).toBe("dark");
   });
 
-  it("un valor guardado que no reconoce se toma como automático", () => {
+  it("quien nunca eligió, o tiene guardado algo que no se reconoce, ve la app en oscuro", () => {
+    expect(readThemePref()).toBe("dark");
     localStorage.setItem(THEME_KEY, "violeta");
-    expect(readThemePref()).toBe("auto");
+    expect(readThemePref()).toBe("dark");
   });
 
-  it("el script de entrada aplica el tema del dispositivo y pinta la barra del navegador", () => {
-    system(true);
+  it("el script de entrada deja la app oscura aunque el dispositivo esté en claro, y pinta la barra del navegador", () => {
+    system(false);
     const meta = document.createElement("meta");
     meta.name = "theme-color"; meta.content = THEME_BG.light;
     document.head.append(meta);
@@ -40,15 +41,16 @@ describe("modo claro u oscuro", () => {
     meta.remove();
   });
 
-  it("el script respeta lo elegido aunque el dispositivo esté en el otro modo", () => {
+  it("el script respeta lo elegido", () => {
     system(true);
     localStorage.setItem(THEME_KEY, "light");
     new Function(THEME_SCRIPT)();
     expect(theme()).toBe("light");
   });
 
-  it("si el dispositivo cambia de modo con la app abierta, la app lo sigue", () => {
+  it("en automático, si el dispositivo cambia de modo con la app abierta, la app lo sigue", () => {
     const device = system(false);
+    localStorage.setItem(THEME_KEY, "auto");
     new Function(THEME_SCRIPT)();
     expect(theme()).toBe("light");
     device.set(true);
@@ -58,15 +60,19 @@ describe("modo claro u oscuro", () => {
   it("el selector guarda la elección en el dispositivo y la aplica en el momento", () => {
     system(false);
     render(<ThemePicker />);
-    expect(screen.getByRole("button", { name: "Automático" }).getAttribute("aria-pressed")).toBe("true");
-
-    fireEvent.click(screen.getByRole("button", { name: "Oscuro" }));
-    expect(theme()).toBe("dark");
-    expect(localStorage.getItem(THEME_KEY)).toBe("dark");
     expect(screen.getByRole("button", { name: "Oscuro" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Claro" }));
+    expect(theme()).toBe("light");
+    expect(localStorage.getItem(THEME_KEY)).toBe("light");
+    expect(screen.getByRole("button", { name: "Claro" }).getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Automático" }));
     expect(theme()).toBe("light");
+    expect(localStorage.getItem(THEME_KEY)).toBe("auto");
+
+    fireEvent.click(screen.getByRole("button", { name: "Oscuro" }));
+    expect(theme()).toBe("dark");
     expect(localStorage.getItem(THEME_KEY)).toBeNull();
   });
 });
