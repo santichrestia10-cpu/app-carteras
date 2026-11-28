@@ -374,11 +374,17 @@ html[data-theme="dark"] .home-main .card-link:hover { border-color: var(--muted)
   .cards-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 
   /* Inicio: patrimonio y resumen a la izquierda (quedan a la vista), carteras a la derecha */
-  /* Inicio: arriba, patrimonio y resumen con IA como dos rectángulos parejos; debajo, las carteras a todo el ancho */
+  /* Inicio: arriba, el patrimonio grande y a su lado el resumen con IA en un cuadrado; debajo, las carteras a todo el ancho */
   .home-grid { gap: 28px; }
-  .home-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
-  .home-side > .card.dark { justify-content: center; padding: 26px 28px !important; }
-  .home-side > .ai-card { justify-content: center; padding: 26px 28px; }
+  .home-side { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: stretch; }
+  .home-side > .card.dark { justify-content: center; gap: 10px; padding: 34px 40px !important; }
+  .home-side > .card.dark .label { font-size: 13px; }
+  .home-side > .card.dark .big { font-size: 68px; }
+  .home-side > .card.dark .small { font-size: 16px; }
+  .home-side > .card.dark .xs { font-size: 13.5px; }
+  .home-side > .card.dark .bar.thin { height: 10px; border-radius: 5px; }
+  .home-side > .ai-card { min-height: 340px; justify-content: space-between; padding: 24px; }
+  .home-side > .ai-card .ai-chip.main { flex-basis: 100%; justify-content: center; height: 44px; }
   .home-main .cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
   /* Cartera y evolución: lo principal a la izquierda, el detalle a la derecha */
