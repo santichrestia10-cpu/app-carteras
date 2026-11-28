@@ -248,6 +248,8 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .sum-side, .sum-main { display: contents; }
 .sum-actions { display: flex; gap: 10px; order: 99; }
 .bottom-nav .desk-only { display: none; }
+.wide-only { display: none; }
+.table-tall { max-height: 420px; }
 
 /* ---------- Escritorio: barra lateral, más ancho y contenido en columnas ---------- */
 @media (min-width: 1024px) {
@@ -289,6 +291,13 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
   .sum-side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 24px; min-width: 0; }
   .sum-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .sum-actions { order: 0; }
+
+  /* Tablas: columnas extra, más aire y encabezado fijo al desplazar */
+  .wide-only { display: table-cell; }
+  .table { font-size: 14px; }
+  .table th, .table td { padding: 11px 16px; }
+  .table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+  .table-tall { max-height: 560px; }
 
   /* Las hojas que suben desde abajo en el celular acá son ventanas centradas */
   .sheet { margin: auto; border-radius: 20px; max-width: 520px; box-shadow: 0 20px 60px rgba(14, 23, 38, 0.25); }

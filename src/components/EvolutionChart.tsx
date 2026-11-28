@@ -1,14 +1,19 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { date, money, moneySigned, tone } from "@/lib/format";
 
 type Point = { date: string; value: number; contributions: number | null; benchmark: number | null; live?: boolean };
 const RANGES = [{ k: "all", l: "Todo", m: 0 }, { k: "6m", l: "6M", m: 6 }, { k: "3m", l: "3M", m: 3 }, { k: "1m", l: "1M", m: 1 }] as const;
 
+/** ¿Pantalla ancha? En la compu el gráfico usa otra proporción para aprovechar el ancho sin quedar altísimo. */
+const WIDE = "(min-width: 1024px)";
+const watchWide = (cb: () => void) => { const mq = window.matchMedia(WIDE); mq.addEventListener("change", cb); return () => mq.removeEventListener("change", cb); };
+
 export default function EvolutionChart({ points, currency, benchmark }: { points: Point[]; currency: string; benchmark: string }) {
   const [range, setRange] = useState<(typeof RANGES)[number]["k"]>("all");
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<SVGSVGElement>(null);
+  const wide = useSyncExternalStore(watchWide, () => window.matchMedia(WIDE).matches, () => false);
   const data = useMemo(() => {
     const m = RANGES.find((r) => r.k === range)!.m;
     if (!m) return points;
@@ -23,7 +28,8 @@ export default function EvolutionChart({ points, currency, benchmark }: { points
     return <div className="empty">El gráfico aparece cuando haya cortes de al menos dos fechas distintas. Se arma solo con cada carga semanal, o podés subir el historial de tu planilla.</div>;
   }
 
-  const W = 340, H = 220, m = { t: 10, r: 10, b: 24, l: 48 };
+  const W = wide ? 860 : 340, H = wide ? 340 : 220, m = { t: 10, r: 12, b: 26, l: wide ? 58 : 48 };
+  const font = wide ? 12 : 10;
   const t = (d: string) => Date.parse(d);
   const x0 = t(data[0].date), x1 = Math.max(t(data.at(-1)!.date), x0 + 1);
   const vals = data.flatMap((p) => [p.value, p.contributions, p.benchmark]).filter((v): v is number => v != null);
@@ -59,15 +65,15 @@ export default function EvolutionChart({ points, currency, benchmark }: { points
           {ticks.map((v) => (
             <g key={v}>
               <line x1={m.l} x2={W - m.r} y1={Y(v)} y2={Y(v)} stroke="var(--line-soft)" />
-              <text x={m.l - 6} y={Y(v)} dy="0.32em" textAnchor="end" fontSize="10" fill="var(--muted)">{fmtAx(v)}</text>
+              <text x={m.l - 6} y={Y(v)} dy="0.32em" textAnchor="end" fontSize={font} fill="var(--muted)">{fmtAx(v)}</text>
             </g>
           ))}
-          <text x={m.l} y={H - 6} fontSize="10" fill="var(--muted)">{date(data[0].date)}</text>
-          <text x={W - m.r} y={H - 6} fontSize="10" fill="var(--muted)" textAnchor="end">{date(data.at(-1)!.date)}</text>
+          <text x={m.l} y={H - 6} fontSize={font} fill="var(--muted)">{date(data[0].date)}</text>
+          <text x={W - m.r} y={H - 6} fontSize={font} fill="var(--muted)" textAnchor="end">{date(data.at(-1)!.date)}</text>
           <polyline points={line("contributions")} fill="none" stroke="var(--c2)" strokeWidth="2" strokeDasharray="4 4" />
           <polyline points={line("benchmark")} fill="none" stroke="var(--c4)" strokeWidth="2" />
           <polyline points={line("value")} fill="none" stroke="var(--c1)" strokeWidth="2.5" strokeLinejoin="round" />
-          {data.map((p) => <circle key={p.date} cx={X(p.date)} cy={Y(p.value)} r="3" fill="var(--c1)" />)}
+          {data.map((p) => <circle key={p.date} cx={X(p.date)} cy={Y(p.value)} r={wide ? 3.5 : 3} fill="var(--c1)" />)}
           {h && <line x1={X(h.date)} x2={X(h.date)} y1={m.t} y2={H - m.b} stroke="var(--muted)" strokeWidth="1" />}
           <rect x={m.l} y={m.t} width={W - m.l - m.r} height={H - m.t - m.b} fill="transparent" style={{ touchAction: "pan-y" }}
             onPointerMove={move} onPointerDown={move} onPointerLeave={() => setHover(null)} />
