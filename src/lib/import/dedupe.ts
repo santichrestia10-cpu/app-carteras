@@ -1,0 +1,88 @@
+/**
+ * Limpieza de movimientos que es igual para cualquier broker:
+ *  - el mismo instrumento escrito de dos formas ("BTC.USD-PAXOS" y "BTC");
+ *  - la misma operación informada dos veces con distinto detalle (el total de la
+ *    orden en un reporte y sus ejecuciones parciales en otro);
+ *  - traspasos internos entre subcuentas (sale de una y entra a otra el mismo día).
+ */
+import type { Transaction } from "../model";
+
+/** Ticker base de un par contra el dólar: "BTC.USD-PAXOS", "ETH-USD", "BTC/USD" → "BTC", "ETH". */
+export function canonSymbol(symbol: string): string {
+  const s = symbol.trim().toUpperCase();
+  const m = s.match(/^([A-Z0-9]{2,10})[.\/\- ]USDT?(?:[.\- ][A-Z0-9]+)?$/);
+  return m ? m[1] : s;
+}
+
+const TRADES = new Set(["buy", "sell"]);
+const groupKey = (t: Transaction) => `${t.date}|${t.type}|${canonSymbol(t.symbol ?? "")}`;
+const total = (rows: Transaction[]) => rows.reduce((s, t) => s + (t.amount ?? 0), 0);
+/** Mismo importe, salvo redondeos (5 centavos o 0,1%). */
+const same = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.05, 0.001 * Math.max(Math.abs(a), Math.abs(b)));
+const isTrade = (t: Transaction) => TRADES.has(t.type) && Boolean(t.symbol) && t.amount != null;
+
+function groups(list: Transaction[]): Map<string, Transaction[]> {
+  const m = new Map<string, Transaction[]>();
+  for (const t of list) if (isTrade(t)) m.set(groupKey(t), [...(m.get(groupKey(t)) ?? []), t]);
+  return m;
+}
+
+/**
+ * Entre varios documentos de una misma carga: si dos traen las compras o ventas de
+ * un instrumento en un mismo día por el mismo total, es la misma operación contada
+ * dos veces (ej. la orden en el extracto y sus ejecuciones parciales en el historial).
+ * Se deja una sola versión: la que tiene menos filas (la orden completa).
+ */
+export function dedupeAcrossDocuments(lists: Transaction[][]): { lists: Transaction[][]; removed: number } {
+  const maps = lists.map(groups);
+  const drop = lists.map(() => new Set<Transaction>());
+  const keys = new Set(maps.flatMap((m) => [...m.keys()]));
+  for (const key of keys) {
+    const present = maps.map((m, i) => ({ i, rows: m.get(key) })).filter((x): x is { i: number; rows: Transaction[] } => Boolean(x.rows));
+    if (present.length < 2) continue;
+    const withQty = (rows: Transaction[]) => rows.filter((t) => t.quantity).length / rows.length;
+    const keeper = [...present].sort((a, b) => a.rows.length - b.rows.length || withQty(b.rows) - withQty(a.rows) || a.i - b.i)[0];
+    for (const other of present) {
+      if (other === keeper || !same(total(other.rows), total(keeper.rows))) continue;
+      other.rows.forEach((t) => drop[other.i].add(t));
+    }
+  }
+  return { lists: lists.map((l, i) => l.filter((t) => !drop[i].has(t))), removed: drop.reduce((s, d) => s + d.size, 0) };
+}
+
+/**
+ * Contra lo ya guardado: una compra o venta nueva que coincide en día, instrumento
+ * y total con lo que ya hay es la misma operación, aunque venga con otro detalle.
+ */
+export function alreadyStored(fresh: Transaction[], existing: Transaction[]): Set<Transaction> {
+  const known = groups(existing);
+  const out = new Set<Transaction>();
+  for (const [key, rows] of groups(fresh)) {
+    const prev = known.get(key);
+    if (prev && same(total(rows), total(prev))) rows.forEach((t) => out.add(t));
+  }
+  return out;
+}
+
+/**
+ * Traspasos internos: una salida y una entrada de efectivo por el mismo importe el
+ * mismo día (ej. de la cuenta principal a la subcuenta de cripto) no son un retiro
+ * ni un aporte. Se marcan como movimiento interno: no cuentan como aportes.
+ */
+export function markInternalTransfers(txs: Transaction[]): { transactions: Transaction[]; pairs: number } {
+  const flows = txs.filter((t) => (t.type === "deposit" || t.type === "withdrawal") && !t.symbol && t.amount);
+  const used = new Set<Transaction>();
+  let pairs = 0;
+  for (const a of flows) {
+    if (used.has(a) || (a.amount ?? 0) <= 0) continue;
+    const b = flows.find((x) => !used.has(x) && x !== a && x.date === a.date && Math.abs((x.amount ?? 0) + (a.amount ?? 0)) < 0.005 && normCur(x) === normCur(a));
+    if (!b) continue;
+    used.add(a); used.add(b); pairs++;
+  }
+  return {
+    pairs,
+    transactions: txs.map((t) => (used.has(t) ? { ...t, type: "other" as const, description: `Movimiento interno · ${t.description ?? "traspaso entre cuentas"}` } : t)),
+  };
+}
+
+const normCur = (t: Transaction) => (t.currency ?? "").toUpperCase();

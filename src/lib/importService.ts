@@ -172,8 +172,8 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
   await toBaseCurrency(db, portfolioId, docs);
   const batch = mergeDocuments(docs);
   const history = docs.flatMap((d) => d.history ?? []);
-  const { prev, keys } = await previousState(db, portfolioId);
-  const rec = reconcile(prev, keys, batch);
+  const { prev, keys, txs: stored } = await previousState(db, portfolioId);
+  const rec = reconcile(prev, keys, batch, stored);
   const { data: lastSnap } = await db.from("snapshots").select("as_of, total_value").eq("portfolio_id", portfolioId).not("total_value", "is", null).order("as_of", { ascending: false }).limit(1).maybeSingle();
   const total = batch.holdings.length ? value(buildState({ asOf: batch.asOf ?? "", holdings: batch.holdings }, []), {}).total : null;
   return {
@@ -231,7 +231,7 @@ export const ConfirmInput = z.object({
 export async function confirm(db: SupabaseClient, portfolioId: string, input: z.infer<typeof ConfirmInput>, benchmarkSymbol: string) {
   const batch: CanonicalImport = input.batch;
   const { prev, keys, txs: existing } = await previousState(db, portfolioId);
-  const rec = reconcile(prev, keys, batch);
+  const rec = reconcile(prev, keys, batch, existing);
   const asOf = batch.asOf;
   if (batch.holdings.length && !asOf) throw new Error("Falta la fecha del corte.");
   if (asOf && asOf > new Date(Date.now() + 86400_000).toISOString().slice(0, 10)) throw new Error("La fecha del corte no puede ser futura.");

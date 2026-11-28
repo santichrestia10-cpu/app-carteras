@@ -4,6 +4,7 @@
  */
 import type { CanonicalImport, Holding, Transaction } from "./model";
 import { txKey } from "./keys";
+import { alreadyStored } from "./import/dedupe";
 
 export interface PreviousState {
   asOf: string;
@@ -38,12 +39,15 @@ function nearInt(x: number): number | null {
   return r >= 2 && Math.abs(x - r) < 1e-3 ? r : null;
 }
 
-export function reconcile(prev: PreviousState | null, existingKeys: Set<string>, batch: CanonicalImport): Reconciliation {
+export function reconcile(prev: PreviousState | null, existingKeys: Set<string>, batch: CanonicalImport, existing: Transaction[] = []): Reconciliation {
   const issues: Issue[] = [];
   const fresh: Transaction[] = [];
   let duplicates = 0;
+  // Ya guardado: el mismo movimiento exacto, o la misma compra/venta con otro detalle
+  // (mismo día, instrumento y total: ej. la orden completa vs sus ejecuciones parciales).
+  const known = existing.length ? alreadyStored(batch.transactions.filter((t) => !existingKeys.has(txKey(t))), existing) : new Set<Transaction>();
   for (const t of batch.transactions) {
-    if (existingKeys.has(txKey(t))) duplicates++;
+    if (existingKeys.has(txKey(t)) || known.has(t)) duplicates++;
     else fresh.push(t);
   }
   if (!batch.asOf && batch.holdings.length) issues.push({ kind: "missing_date" });

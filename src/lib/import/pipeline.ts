@@ -3,13 +3,14 @@
  * lee cada archivo (lector tabular o IA), los combina y los compara con el
  * estado actual de la cartera.
  */
-import { AppExportSchema, CanonicalImportSchema, type CanonicalImport, type Holding, type ParsedDocument } from "../model";
+import { AppExportSchema, CanonicalImportSchema, type CanonicalImport, type Holding, type ParsedDocument, type Transaction } from "../model";
 import { txKey } from "../keys";
 export { txKey };
 import { aiAvailable, aiErrorMessage, chunkText, extractWithAi, ReadError } from "./ai";
 import { decodeText, detectFormat, readTabular, sheetsToText, type Sheet } from "./readers";
 import { guessPlatform, parseSheets, quality } from "./tabular";
 export { chunkText };
+import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./dedupe";
 
 export interface UploadedFile {
   name: string;
@@ -37,7 +38,7 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 /** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
-export const PARSER_VERSION = "2026-11-27d";
+export const PARSER_VERSION = "2026-11-27e";
 
 function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
   return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };
@@ -72,7 +73,7 @@ export function cleanUp(doc: ParsedDocument, today = new Date().toISOString().sl
   const bySymbol = new Map<string, Holding>();
   let zero = 0;
   for (const h of doc.data.holdings) {
-    const symbol = h.symbol.trim().toUpperCase();
+    const symbol = canonSymbol(h.symbol);
     if (!symbol || !Number.isFinite(h.quantity) || (h.quantity === 0 && !h.marketValue)) { zero++; continue; }
     const cur = bySymbol.get(symbol);
     if (!cur) { bySymbol.set(symbol, { ...h, symbol }); continue; }
@@ -82,7 +83,11 @@ export function cleanUp(doc: ParsedDocument, today = new Date().toISOString().sl
   }
   if (zero) warnings.push(`Se ignoraron ${zero} posición(es) sin cantidad.`);
   const future = doc.data.transactions.filter((t) => t.date > today).length;
-  const transactions = doc.data.transactions.filter((t) => t.date <= today && t.date >= "1990-01-01");
+  // Compras o ventas sin importe ni cantidad (filas en cero) no dicen nada: se sacan.
+  const emptyTrade = (t: Transaction) => (t.type === "buy" || t.type === "sell") && Math.abs(t.amount ?? 0) < 0.005 && !t.quantity;
+  const transactions = doc.data.transactions
+    .filter((t) => t.date <= today && t.date >= "1990-01-01" && !emptyTrade(t))
+    .map((t) => (t.symbol ? { ...t, symbol: canonSymbol(t.symbol) } : t));
   if (future) warnings.push(`Se ignoraron ${future} movimiento(s) con fecha futura (todavía no se liquidaron).`);
   const holdings = [...bySymbol.values()];
   const noValue = holdings.filter((h) => h.assetType !== "cash" && h.price == null && h.marketValue == null).length;
@@ -256,16 +261,19 @@ export function mergeDocuments(docs: ParsedDocument[]): CanonicalImport {
   }
   out.holdings = [...map.values()];
 
+  // La misma operación contada en dos documentos con distinto detalle se deja una sola vez.
+  const unique = dedupeAcrossDocuments(docs.map((d) => d.data.transactions)).lists;
   const seen = new Set<string>();
-  for (const d of docs) {
-    for (const t of d.data.transactions) {
+  const all: Transaction[] = [];
+  for (const list of unique) {
+    for (const t of list) {
       const k = txKey(t);
       if (seen.has(k)) continue;
       seen.add(k);
-      out.transactions.push(t);
+      all.push(t);
     }
   }
-  out.transactions.sort((a, b) => a.date.localeCompare(b.date));
+  out.transactions = markInternalTransfers(all).transactions.sort((a, b) => a.date.localeCompare(b.date));
 
   const ref = primary ?? docs[0];
   out.platform = docs.map((d) => d.data.platform).find(Boolean) ?? null;

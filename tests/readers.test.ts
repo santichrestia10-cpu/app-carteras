@@ -134,7 +134,7 @@ describe("controles finales", () => {
     const doc: ParsedDocument = { fileName: "x", kind: "holdings", method: "ai", warnings: [], data: {
       currency: "USD", asOf: "2026-11-27", cash: null,
       holdings: [{ symbol: "aapl", assetType: "stock", quantity: 5, marketValue: 100 }, { symbol: "AAPL", assetType: "stock", quantity: 3, marketValue: 60 }, { symbol: "ZERO", assetType: "stock", quantity: 0 }],
-      transactions: [{ date: "2026-11-20", type: "buy", symbol: "AAPL" }, { date: "2026-12-05", type: "buy", symbol: "AAPL" }],
+      transactions: [{ date: "2026-11-20", type: "buy", symbol: "AAPL", amount: -100 }, { date: "2026-12-05", type: "buy", symbol: "AAPL", amount: -100 }],
     } };
     const out = cleanUp(doc, "2026-11-27");
     expect(out.data.holdings).toEqual([expect.objectContaining({ symbol: "AAPL", quantity: 8, marketValue: 160 })]);

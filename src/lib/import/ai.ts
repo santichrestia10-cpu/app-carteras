@@ -79,6 +79,12 @@ Reglas:
 - En brokers argentinos, una "Renta" o "Dividendo" con importe negativo en otra moneda es una retención: type "tax".
 - Si el documento informa un tipo de cambio (ej. "TC USD MEP"), anotalo en warnings con su valor.
 - Anotá en warnings todo lo que no estés seguro de haber leído bien.
+- Criptomonedas: usá el ticker base como symbol (BTC, ETH), no el par ("BTC.USD-PAXOS" → "BTC"), con la cantidad
+  con todos los decimales que muestre el documento.
+- Si el documento muestra el total de una orden y también sus ejecuciones parciales, cargá solo el total de la orden.
+- No cargues filas con cantidad 0 e importe 0.
+- Traspasos internos entre subcuentas del mismo titular (ej. "Transferencia del sistema" a una subcuenta) van como
+  type "other" con "Movimiento interno" en la descripción, cada pata con su importe.
 - Si recibís una parte de un documento, extraé solo lo que está en esa parte y no lo menciones en warnings.
 - Transferencias de dinero entre cuentas (traspaso de saldo, transferencia recibida/enviada de efectivo)
   son "deposit" o "withdrawal". "transfer_in"/"transfer_out" es solo para títulos (acciones, bonos).
