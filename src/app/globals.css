@@ -74,6 +74,8 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .field label { font-size: 14px; font-weight: 500; }
 .input, .select, .textarea { height: 48px; border: 1px solid #d4d8df; border-radius: 12px; padding: 0 14px; background: var(--surface); font-size: 16px; width: 100%; }
 .textarea { height: auto; min-height: 110px; padding: 12px 14px; line-height: 1.45; }
+/* Desplegables: flecha propia, separada del borde (la del navegador queda pegada). */
+.select { appearance: none; -webkit-appearance: none; padding-right: 40px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235b6472' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; background-size: 16px 16px; }
 .input:focus, .select:focus, .textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
@@ -163,7 +165,7 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .guide-list li > div { white-space: normal; }
 .guide-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: #eef2ff; color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; }
 .guide-link:hover { background: #e0e7ff; }
-.guide-select { width: auto; max-width: 55%; height: 36px; font-size: 13px; padding: 0 8px; border-radius: 10px; flex: none; }
+.guide-select { width: auto; max-width: 55%; height: 36px; font-size: 13px; padding: 0 30px 0 10px; border-radius: 10px; flex: none; background-position: right 9px center; background-size: 14px 14px; }
 
 /* Portada de carga: el logo se dibuja y aparece el lema */
 .splash { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 24px 12vh; text-align: center; }
