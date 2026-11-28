@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
-import { date, money, moneySigned } from "@/lib/format";
+import { date, money, moneySigned, tone } from "@/lib/format";
 
 type Point = { date: string; value: number; contributions: number | null; benchmark: number | null; live?: boolean };
 const RANGES = [{ k: "all", l: "Todo", m: 0 }, { k: "6m", l: "6M", m: 6 }, { k: "3m", l: "3M", m: 3 }, { k: "1m", l: "1M", m: 1 }] as const;
@@ -75,13 +75,28 @@ export default function EvolutionChart({ points, currency, benchmark }: { points
         {h && (
           <div className="chart-tip" style={{ top: 8, ...(X(h.date) > W / 2 ? { left: 8 } : { right: 8 }) }}>
             <div className="strong">{date(h.date)}</div>
-            <div>Cuenta: {money(h.value, currency)}</div>
-            {h.benchmark != null && <div>{benchmark}: {money(h.benchmark, currency)}</div>}
-            {h.contributions != null && <div>Aportes: {money(h.contributions, currency)}</div>}
-            {h.benchmark != null && <div>Vs {benchmark}: {moneySigned(h.value - h.benchmark, currency)}</div>}
+            {/* Cada renglón va del color de su línea en el gráfico. */}
+            <TipRow color="var(--c1)" label="Cuenta" value={money(h.value, currency)} />
+            {h.benchmark != null && <TipRow color="var(--c4)" label={benchmark} value={money(h.benchmark, currency)} />}
+            {h.contributions != null && <TipRow color="var(--c2)" text="var(--c8)" label="Aportes" value={money(h.contributions, currency)} />}
+            {h.benchmark != null && (
+              <div className={`tip-row tip-diff ${tone(h.value - h.benchmark)}`}>
+                <span>Cuenta vs {benchmark}</span><b>{moneySigned(h.value - h.benchmark, currency)}</b>
+              </div>
+            )}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Renglón del cartel: la marca y el texto llevan el color de la línea (`text` lo oscurece si el de la línea es muy claro para leerse). */
+function TipRow({ color, text, label, value }: { color: string; text?: string; label: string; value: string }) {
+  return (
+    <div className="tip-row" style={{ color: text ?? color }}>
+      <span><i className="tip-mark" style={{ background: color }} />{label}</span>
+      <b>{value}</b>
     </div>
   );
 }

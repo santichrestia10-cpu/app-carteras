@@ -121,6 +121,12 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: left; margin
 .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid #d4d8df; border-top-color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) { .spinner { animation: spin 0.8s linear infinite; } }
 @keyframes spin { to { transform: rotate(360deg); } }
+.tip-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; line-height: 1.55; }
+.tip-row > span { display: inline-flex; align-items: center; gap: 6px; }
+.tip-row b { font-weight: 600; }
+.tip-mark { display: inline-block; width: 12px; height: 3px; border-radius: 2px; flex: none; }
+.tip-diff { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line-soft); }
+.tip-diff:not(.pos):not(.neg) { color: var(--ink); }
 .chart-tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(14, 23, 38, 0.12); border-radius: 10px; padding: 8px 10px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Esqueletos de carga */
