@@ -69,12 +69,10 @@ export function readMercadoPagoReport(text: string, fileName: string): ParsedDoc
   }
   const detailed = /detalle de movimientos/i.test(text);
   const period: ReportPeriod = { provider: "mercadopago", start, end, balance, yieldTotal, detailed };
+  // Sin avisos por archivo: si al reporte le faltan movimientos se explica una sola vez, en
+  // `fillReportGaps`, y solo cuando de verdad no cierra (que el detalle arranque el día 2 no dice nada:
+  // el 1 puede no haber habido movimientos).
   const warnings: string[] = [];
-  const first = transactions.map((t) => t.date).sort()[0];
-  if (detailed && first && first > start) {
-    const f = (x: string) => x.split("-").reverse().join("/");
-    warnings.push(`El detalle del reporte arranca el ${f(first)}, no el ${f(start)}: Mercado Pago corta el reporte en 7 páginas y deja afuera los primeros días. Se completa con el saldo del período anterior.`);
-  }
   return {
     fileName, kind: "transactions", method: "tabular",
     data: { platform: "Mercado Pago", accountName: null, currency: "ARS", asOf: end, holdings: [], transactions, cash: balance, fx: null },
@@ -88,6 +86,13 @@ export interface KnownBalance { end: string; balance: number }
 const dmy = (d: string) => d.split("-").reverse().join("/");
 const money = (n: number) => `$ ${n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+const QUARTER = ["1.er", "2.º", "3.er", "4.º"];
+const periodName = (p: ReportPeriod) => {
+  const m = Number(p.start.slice(5, 7));
+  const months = (Number(p.end.slice(5, 7)) - m + 1);
+  return months === 3 && (m - 1) % 3 === 0 ? `${QUARTER[(m - 1) / 3]} trim. ${p.start.slice(0, 4)}` : `${dmy(p.start)} al ${dmy(p.end)}`;
+};
+
 /**
  * Cierra cada reporte con detalle contra el saldo del período anterior y agrega, el primer día
  * del período, lo que el reporte no detalla. Modifica `docs`. Devuelve avisos para el usuario.
@@ -97,6 +102,8 @@ const money = (n: number) => `$ ${n.toLocaleString("es-AR", { minimumFractionDig
  */
 export function fillReportGaps(docs: ParsedDocument[], known: KnownBalance[] = []): string[] {
   const notes: string[] = [];
+  const filled: string[] = [];
+  let openingNote: string | null = null;
   const reports = docs.filter((d) => d.period?.provider === "mercadopago");
   if (!reports.length) return notes;
   const balances: (KnownBalance & { stored: boolean })[] = [
@@ -132,9 +139,13 @@ export function fillReportGaps(docs: ParsedDocument[], known: KnownBalance[] = [
     }
     d.data.transactions = [...extra, ...rows];
     if (Math.abs(gap) < 1) continue;
-    notes.push(opening
-      ? `${d.fileName}: no hay un reporte del período anterior, así que el saldo con el que arrancó el ${dmy(p.start)} y lo que el reporte no detalla entran juntos como un ingreso de ${money(gap)}.`
-      : `${d.fileName}: para cerrar con el saldo de ${money(p.balance)} al ${dmy(p.end)} faltan ${money(Math.abs(gap))} de ${gap > 0 ? "ingresos" : "retiros"} que el reporte no detalla; se cargan el ${dmy(p.start)}.`);
+    if (opening) openingNote = `No hay un reporte anterior al ${dmy(p.start)}: el saldo con el que arrancó la cuenta y lo que ese primer reporte no detalla entran juntos como saldo inicial (${money(gap)}).`;
+    else filled.push(`${periodName(p)}: ${gap > 0 ? "+" : "−"}${money(Math.abs(gap))} de ${gap > 0 ? "ingresos" : "retiros"}`);
   }
+  // Un solo aviso para toda la carga, en vez de uno por archivo.
+  if (filled.length) {
+    notes.push(`Mercado Pago corta el reporte trimestral en 7 páginas y, en los trimestres con muchos movimientos, deja afuera los primeros días. Para que cada trimestre cierre con su saldo, la app completó lo que falta (queda marcado como "no detallado"): ${filled.join("; ")}.`);
+  }
+  if (openingNote) notes.push(openingNote);
   return notes;
 }

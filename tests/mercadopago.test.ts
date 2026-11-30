@@ -38,8 +38,8 @@ describe("reporte de Mercado Pago (lector propio)", () => {
       expect.objectContaining({ date: "2026-04-06", type: "interest", amount: 2557.92 }),
       expect.objectContaining({ date: "2026-04-08", type: "deposit", quantity: 3564.17, amount: 84320.71 }),
     ]);
-    // El detalle arranca el 6/4: avisa que el reporte está cortado.
-    expect(d.warnings[0]).toMatch(/arranca el 06\/04\/2026/);
+    // Sin avisos por archivo (se explica una sola vez al combinar, y solo si no cierra).
+    expect(d.warnings).toEqual([]);
   });
 
   it("no toma reportes de otros lados", () => {
@@ -54,7 +54,9 @@ describe("reporte de Mercado Pago (lector propio)", () => {
     expect(q1.data.transactions[0]).toMatchObject({ date: "2026-01-01", type: "deposit", amount: 890 });
     // Q2: 1000 − 110 + 20 = 910; faltan 590 de ingresos.
     expect(q2.data.transactions[0]).toMatchObject({ date: "2026-04-01", type: "deposit", amount: 590, description: UNDETAILED_IN, price: 11 });
+    // Un solo aviso con lo completado, y otro para el saldo inicial.
     expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatch(/2\.º trim\. 2026: \+\$ 590,00 de ingresos/);
   });
 
   it("si un trimestre ya cierra no agrega nada, y usa saldos de cargas anteriores", () => {

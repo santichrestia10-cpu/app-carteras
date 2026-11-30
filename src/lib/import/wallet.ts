@@ -114,7 +114,8 @@ export function normalizeWallet(docs: ParsedDocument[]): WalletInfo | null {
     }
     d.data = { ...d.data, holdings, transactions: out, cash: null };
     if (!holdings.length && d.kind !== "unknown") d.kind = "transactions";
-    if (yields) d.warnings = [...d.warnings, `Rendimientos diarios (${yields} líneas, ${d.data.currency} ${money(yieldTotal)}): no se cargan como movimientos porque ya están en el valor de la cuotaparte.`];
+    // En los reportes con lector propio no se avisa por archivo: es el funcionamiento normal.
+    if (yields && !d.period) d.warnings = [...d.warnings, `Rendimientos diarios (${yields} líneas, ${d.data.currency} ${money(yieldTotal)}): no se cargan como movimientos porque ya están en el valor de la cuotaparte.`];
   }
   checkpoints.sort((a, b) => a.date.localeCompare(b.date));
   return { symbol, checkpoints };
