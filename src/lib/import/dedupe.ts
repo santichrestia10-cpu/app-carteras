@@ -97,3 +97,32 @@ export function markInternalTransfers(txs: Transaction[]): { transactions: Trans
 }
 
 const normCur = (t: Transaction) => (t.currency ?? "").toUpperCase();
+
+const FLOW = new Set(["deposit", "withdrawal", "transfer_in", "transfer_out", "other"]);
+const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+
+/**
+ * Una captura de pantalla a veces se lee en dólares cuando el monto es en pesos (el signo "$"
+ * es el mismo). Si ese movimiento coincide en fecha (±3 días) y en número con uno en pesos de
+ * otro documento de la carga, es el mismo leído con la moneda equivocada: se saca el de dólares.
+ * Se llama antes de convertir monedas (los montos todavía son los originales). Modifica `docs`.
+ */
+export function dropCurrencyMisreads(docs: { fileName: string; data: { currency: string; transactions: Transaction[] } }[]): string[] {
+  const cur = (d: (typeof docs)[number], t: Transaction) => (t.currency ?? d.data.currency ?? "").toUpperCase();
+  const pesos = docs.flatMap((d, i) => d.data.transactions.filter((t) => FLOW.has(t.type) && cur(d, t) === "ARS").map((t) => ({ t, i })));
+  if (!pesos.length) return [];
+  const notes: string[] = [];
+  docs.forEach((d, i) => {
+    const keep = d.data.transactions.filter((t) => {
+      if (!FLOW.has(t.type) || cur(d, t) !== "USD" || !t.amount) return true;
+      const twin = pesos.find((p) => p.i !== i && days(p.t.date, t.date) <= 3 && Math.sign(p.t.amount ?? 0) === Math.sign(t.amount!)
+        && Math.abs(Math.abs(p.t.amount ?? 0) - Math.abs(t.amount!)) <= 0.005 * Math.abs(t.amount!));
+      if (!twin) return true;
+      const n = Math.abs(t.amount!).toLocaleString("es-AR", { maximumFractionDigits: 2 });
+      notes.push(`${d.fileName}: el movimiento del ${t.date.split("-").reverse().join("/")} se leyó como US$ ${n}, pero es el mismo de $ ${n} (pesos) de ${docs[twin.i].fileName}. Se cuenta una sola vez, en pesos.`);
+      return false;
+    });
+    d.data.transactions = keep;
+  });
+  return notes;
+}

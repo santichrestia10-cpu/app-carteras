@@ -18,6 +18,7 @@ import { getCloses } from "./prices";
 import { cashAdjustment, reconcile, splitTransaction, storedCount, storedKey, type PreviousState } from "./reconcile";
 import { dropMirroredCash, normalizeWallet } from "./import/wallet";
 import { fillReportGaps, type KnownBalance } from "./import/mercadoPago";
+import { dropCurrencyMisreads } from "./import/dedupe";
 import { settle } from "./import/settle";
 import { toHolding, toTx } from "./data";
 import { z } from "zod";
@@ -185,6 +186,8 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
   // Reportes de billetera cortados (Mercado Pago): se cierran con el saldo del período anterior,
   // incluidos los reportes de cargas anteriores (para no volver a sumar lo que ya está en la cartera).
   const gapNotes = docs.some((d) => d.period) ? fillReportGaps(docs, await knownBalances(db, portfolioId, documentIds)) : [];
+  // Un movimiento en pesos leído como dólares en una captura (y repetido en el estado de cuenta).
+  const misreadNotes = dropCurrencyMisreads(docs);
   // Billeteras (todo en un fondo): se llevan a una sola forma antes de convertir y combinar.
   dropMirroredCash(docs);
   const wallet = normalizeWallet(docs);
@@ -192,8 +195,9 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
   const batch = mergeDocuments(docs);
   const history = docs.flatMap((d) => d.history ?? []);
   const { prev, keys, txs: stored } = await previousState(db, portfolioId);
-  const { rec, notes: settleNotes } = settle({ batch, wallet, prev, keys, stored, history });
-  const notes = [...gapNotes, ...settleNotes];
+  const { data: pf } = await db.from("portfolios").select("platform").eq("id", portfolioId).maybeSingle();
+  const { rec, notes: settleNotes } = settle({ batch, wallet, prev, keys, stored, history, platform: (pf?.platform as string | null) ?? null });
+  const notes = [...misreadNotes, ...gapNotes, ...settleNotes];
   // Valor con los movimientos posteriores al corte ya aplicados (el corte puede ser viejo).
   const lastTx = batch.asOf ? batch.transactions.filter((t) => t.date > batch.asOf!).map((t) => t.date).sort().at(-1) : undefined;
   const projected = batch.holdings.length && batch.asOf && lastTx
