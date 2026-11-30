@@ -344,6 +344,18 @@ html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55),
 .flow .in { background: var(--pos); }
 .flow .out { background: var(--neg); }
 
+/* Revisión de una carga: veredicto, notas de la app y notas por archivo */
+.verdict { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; border: 1px solid; }
+.verdict.ok { background: var(--up-bg); border-color: color-mix(in srgb, var(--pos) 45%, transparent); }
+.verdict.ok .verdict-icon { color: var(--pos); }
+.verdict.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-ink); }
+.verdict.warn .verdict-icon { color: var(--warn-text); }
+.verdict-icon { flex: none; display: inline-flex; padding-top: 1px; }
+.app-notes summary, .file-notes summary { cursor: pointer; }
+.app-notes ul { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); line-height: 1.5; }
+.file-notes { white-space: normal; }
+.file-notes ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; line-height: 1.45; }
+
 /* Cartel del Inicio: hay un reporte mensual nuevo */
 .report-banner { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; text-decoration: none; color: var(--ink); background: var(--accent-soft); border: 1px solid var(--accent); }
 .report-banner:hover { background: var(--accent-soft-2); }

@@ -233,4 +233,32 @@ describe("pantalla de carga", () => {
       expect(screen.getByText("Ver en Movimientos").getAttribute("href")).toBe("/carteras/p1/movimientos?ticker=NVDA");
     });
   });
+
+  describe("veredicto de la revisión", () => {
+    it("si todo cierra lo dice arriba, con el resumen, y las notas de la app quedan plegadas", async () => {
+      handler = (c) => (c.url.endsWith("/combinar")
+        ? { json: { ...analysis(["11111111-1111-4111-8111-111111111111"]), notes: ["Se completaron movimientos que el reporte no detalla."],
+            documents: [summary("11111111-1111-4111-8111-111111111111", { warnings: ["Leído con IA: revisá los números antes de confirmar.", "Se ignoraron 2 fila(s) repetidas."] })] } }
+        : happy(c));
+      mount();
+      choose(f("holdings.xlsx"));
+      expect(await screen.findByText("Todo cierra")).toBeTruthy();
+      expect(screen.getByText(/US\$ 4\.550 al 20\/11\/2026 · 2 posiciones · 1 movimientos nuevos\. Podés confirmar\./)).toBeTruthy();
+      // Las notas informativas no cuentan y van plegadas.
+      expect(screen.getByText("2 notas de la lectura")).toBeTruthy();
+      expect(screen.getByText("Ajustes que hizo la app")).toBeTruthy();
+    });
+
+    it("cuenta lo que pide una decisión", async () => {
+      handler = (c) => (c.url.endsWith("/combinar")
+        ? { json: { ...analysis(["11111111-1111-4111-8111-111111111111"]), otherPortfolio: true,
+            documents: [summary("11111111-1111-4111-8111-111111111111", { warnings: ["La planilla se leyó con dudas: revisá bien los datos antes de confirmar."] })] } }
+        : happy(c));
+      mount();
+      choose(f("holdings.xlsx"));
+      expect(await screen.findByText("Revisá 2 cosas antes de confirmar")).toBeTruthy();
+      expect(screen.queryByText("Todo cierra")).toBeNull();
+      expect(screen.getByText("La planilla se leyó con dudas: revisá bien los datos antes de confirmar.")).toBeTruthy();
+    });
+  });
 });

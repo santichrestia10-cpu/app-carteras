@@ -219,6 +219,15 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
   const flows = ready?.reconciliation.newTransactions.filter((t) => t.type === "deposit" || t.type === "withdrawal").reduce((s, t) => s + (t.amount ?? 0), 0) ?? 0;
   const jump = ready?.total != null && ready.previous && ready.previous.total > 0 ? (ready.total - flows) / ready.previous.total - 1 : null;
   // Archivos de cuentas distintas en la misma carga: no se puede confirmar hasta resolverlo.
+  // Cosas que piden una decisión: cada una suma al veredicto de arriba.
+  const actionFiles = ready ? ready.documents.filter((d) => d.warnings.some(needsAction)).length : 0;
+  const attention = (failedItems.length ? 1 : 0) + (ready?.otherPortfolio ? 1 : 0) + issues.length + actionFiles
+    + (jump != null && Math.abs(jump) > 0.4 && ready?.previous ? 1 : 0) + (needsDate ? 1 : 0);
+  const verdictSummary = !b ? "" : [
+    ready?.total != null ? `${money(ready.total, currency)}${b.asOf ? ` al ${date(b.asOf)}` : ""}` : null,
+    positions.length ? `${positions.length} posicion${positions.length === 1 ? "" : "es"}` : null,
+    ready?.reconciliation.newTransactions.length ? (ready.reconciliation.newTransactions.length === 1 ? "1 movimiento nuevo" : `${ready.reconciliation.newTransactions.length} movimientos nuevos`) : null,
+  ].filter(Boolean).join(" · ") || "Sin cambios en la cartera";
   const accounts = ready?.accounts ?? [];
   const mixed = accounts.length > 1 && sameAccount !== idsKey;
   const keepOnly = (ids: string[]) => items.filter((i) => i.doc && !ids.includes(i.doc.id) && accounts.some((g) => g.documentIds.includes(i.doc!.id))).forEach((i) => remove(i.key));
@@ -365,6 +374,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
           )}
 
           {!mixed && <>
+          {!nothing && <Verdict count={attention} summary={verdictSummary} />}
           {!orders && <section className="card stack">
             <h2 className="h2">Lo que encontramos</h2>
             <div className="stack-sm small" style={{ gap: 0 }}>
@@ -383,7 +393,12 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
             </div>
           </section>}
 
-          {(ready.notes ?? []).map((n, k) => <section key={`n${k}`} className="notice small">{n}</section>)}
+          {(ready.notes ?? []).length > 0 && (
+            <details className="card app-notes">
+              <summary className="small"><b>Ajustes que hizo la app</b> <span className="muted">({ready.notes!.length}) · no hace falta hacer nada</span></summary>
+              <ul className="small">{ready.notes!.map((n, k) => <li key={k}>{n}</li>)}</ul>
+            </details>
+          )}
 
           {jump != null && Math.abs(jump) > 0.4 && ready.previous && (
             <section className="notice" style={{ display: "flex", gap: 10 }}>
@@ -459,20 +474,45 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
   );
 }
 
+/** Avisos de un archivo que piden algo al usuario. El resto son notas de cómo se leyó: van grises y plegadas. */
+const NEEDS_ACTION = /con dudas|indic[aá]la|no se encontr[oó] la fecha/i;
+export const needsAction = (w: string) => NEEDS_ACTION.test(w);
+
 function Warnings({ list }: { list: string[] }) {
+  const action = list.filter(needsAction);
+  const info = list.filter((w) => !needsAction(w));
   if (!list.length) return null;
   return (
     <>
-      <span className="xs" style={{ color: "var(--warn-text)", whiteSpace: "normal", lineHeight: 1.45 }}>{list[0]}</span>
-      {list.length > 1 && (
-        <details className="xs" style={{ color: "var(--warn-text)", whiteSpace: "normal" }}>
-          <summary style={{ cursor: "pointer" }}>Ver {list.length - 1} nota{list.length > 2 ? "s" : ""} más</summary>
-          <ul style={{ margin: "6px 0 0", paddingLeft: 16, display: "flex", flexDirection: "column", gap: 4 }}>
-            {list.slice(1).map((w, j) => <li key={j}>{w}</li>)}
-          </ul>
+      {action.map((w, j) => <span key={j} className="xs" style={{ color: "var(--warn-text)", whiteSpace: "normal", lineHeight: 1.45 }}>{w}</span>)}
+      {info.length > 0 && (
+        <details className="xs muted file-notes">
+          <summary>{info.length === 1 ? "1 nota de la lectura" : `${info.length} notas de la lectura`}</summary>
+          <ul>{info.map((w, j) => <li key={j}>{w}</li>)}</ul>
         </details>
       )}
     </>
+  );
+}
+
+/**
+ * Veredicto de la revisión, arriba de todo: si está todo bien, lo dice en una línea; si no,
+ * cuántas cosas hay que mirar. Los ajustes que la app hizo sola no cuentan: son informativos.
+ */
+function Verdict({ count, summary }: { count: number; summary: string }) {
+  if (count === 0) {
+    return (
+      <section className="verdict ok" role="status">
+        <span className="verdict-icon" aria-hidden="true"><Check size={20} /></span>
+        <span className="stack-sm" style={{ gap: 2 }}><b>Todo cierra</b><span className="small">{summary}. Podés confirmar.</span></span>
+      </section>
+    );
+  }
+  return (
+    <section className="verdict warn" role="status">
+      <span className="verdict-icon" aria-hidden="true"><Alert size={20} /></span>
+      <span className="stack-sm" style={{ gap: 2 }}><b>Revisá {count === 1 ? "1 cosa" : `${count} cosas`} antes de confirmar</b><span className="small">{summary}. Lo que hay que mirar está abajo, en amarillo.</span></span>
+    </section>
   );
 }
 
