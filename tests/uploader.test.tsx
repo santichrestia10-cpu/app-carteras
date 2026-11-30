@@ -243,7 +243,7 @@ describe("pantalla de carga", () => {
       mount();
       choose(f("holdings.xlsx"));
       expect(await screen.findByText("Todo cierra")).toBeTruthy();
-      expect(screen.getByText(/US\$ 4\.550 al 20\/11\/2026 · 2 posiciones · 1 movimientos nuevos\. Podés confirmar\./)).toBeTruthy();
+      expect(screen.getByText(/US\$ 4\.550 al 20\/11\/2026 · 2 posiciones · 1 movimiento nuevo\. Podés confirmar\./)).toBeTruthy();
       // Las notas informativas no cuentan y van plegadas.
       expect(screen.getByText("2 notas de la lectura")).toBeTruthy();
       expect(screen.getByText("Ajustes que hizo la app")).toBeTruthy();
