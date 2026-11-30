@@ -120,4 +120,19 @@ export interface ParsedDocument {
   failed?: string;
   /** Solo en archivos de migración: cortes históricos. */
   history?: HistoryPoint[];
+  /** Reportes de período de una billetera (ej. Mercado Pago): saldo y rendimiento que informa el propio reporte. */
+  period?: ReportPeriod;
+}
+
+export interface ReportPeriod {
+  provider: "mercadopago";
+  /** Primer y último día del período del reporte. */
+  start: string;
+  end: string;
+  /** Dinero disponible al final del período, en la moneda del reporte. */
+  balance: number;
+  /** Rendimiento total del período según el reporte (puede no coincidir con la suma de las filas). */
+  yieldTotal: number | null;
+  /** El reporte trae el detalle de movimientos (los anuales no). */
+  detailed: boolean;
 }

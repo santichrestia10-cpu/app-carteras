@@ -87,7 +87,11 @@ export function normalizeWallet(docs: ParsedDocument[]): WalletInfo | null {
       const quantity = t.quantity ? Math.abs(t.quantity) : price ? amount / price : null;
       const common = { date: t.date, currency: t.currency ?? null, fees: null };
       const inflow = SUBS.test(text(t));
-      const cashLeg: Transaction = { ...common, type: inflow ? "deposit" : "withdrawal", symbol: null, quantity: null, price: null, amount: inflow ? amount : -amount, description: inflow ? "Ingreso al fondo" : "Retiro del fondo" };
+      // Lo que agrega la app para cerrar un reporte cortado se sigue reconociendo (ver mercadoPago.ts).
+      const opening = /saldo al inicio/i.test(text(t));
+      const undetailed = /no detallad/i.test(text(t));
+      const cashLeg: Transaction = { ...common, type: inflow ? "deposit" : "withdrawal", symbol: null, quantity: null, price: null, amount: inflow ? amount : -amount,
+        description: opening ? "Saldo inicial" : `${inflow ? "Ingreso al fondo" : "Retiro del fondo"}${undetailed ? " (no detallado en el reporte)" : ""}` };
       // Sin cuotapartes ni precio no se puede seguir la posición: queda solo como aporte o retiro.
       if (!quantity) { out.push(cashLeg); continue; }
       const fundLeg: Transaction = { ...common, type: inflow ? "buy" : "sell", symbol, quantity, price: amount / quantity, amount: inflow ? -amount : amount, description: inflow ? "Suscripción de cuotapartes" : "Rescate de cuotapartes" };

@@ -328,6 +328,22 @@ html[data-theme="dark"] .sel-list { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55),
 .order-row:first-child { border-top: 0; padding-top: 0; }
 .order-row:last-child { padding-bottom: 0; }
 
+/* Flujo de la cuenta (billeteras y bancos) */
+.flow-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.flow-figs > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.flow-figs b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-chart { display: flex; align-items: flex-end; gap: 4px; overflow-x: auto; padding-bottom: 2px; }
+.flow-col { all: unset; flex: 1 0 22px; display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; border-radius: 8px; padding: 4px 0; }
+.flow-col[aria-pressed="true"] { background: var(--hover); }
+.flow-col:focus-visible { outline: 2px solid var(--accent); }
+.flow-bars { display: flex; align-items: flex-end; gap: 2px; width: 100%; justify-content: center; }
+.flow-bars i, .flow-legend i { display: block; width: 8px; border-radius: 3px 3px 0 0; min-height: 1px; }
+.flow-legend { display: flex; gap: 14px; }
+.flow-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.flow-legend i { height: 8px; border-radius: 2px; }
+.flow .in { background: var(--pos); }
+.flow .out { background: var(--neg); }
+
 /* Cartel del Inicio: hay un reporte mensual nuevo */
 .report-banner { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 14px; text-decoration: none; color: var(--ink); background: var(--accent-soft); border: 1px solid var(--accent); }
 .report-banner:hover { background: var(--accent-soft-2); }

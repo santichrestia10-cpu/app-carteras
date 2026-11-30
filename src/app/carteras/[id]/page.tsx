@@ -10,6 +10,8 @@ import { Share } from "@/components/icons";
 import { createClient } from "@/lib/supabase/server";
 import { colorFor } from "@/components/colors";
 import { loadPortfolio } from "@/lib/data";
+import CashFlowCard from "@/components/CashFlowCard";
+import { isWalletAccount, monthlyFlow } from "@/lib/cashflow";
 import { evolution } from "@/lib/evolution";
 import { date, money, moneySigned, pct, tone } from "@/lib/format";
 import { ASSET_TYPE_LABEL, type TxType } from "@/lib/model";
@@ -77,6 +79,9 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
             <span className="xs muted">{v.hasLivePrices ? "Precios en vivo (pueden tener demora)" : "Precios del último documento"}</span>
             <SummaryChart points={points} currency={cur} benchmark={v.benchmark.symbol} evolutionHref={`${base}/evolucion`} />
           </section>
+
+          {/* Billeteras y bancos: lo que entró y salió de la cuenta cada mes */}
+          {isWalletAccount(v.transactions) && <CashFlowCard flow={monthlyFlow(v.transactions)} currency={cur} />}
 
           {(val.dayChange != null || cashedWeek.length > 0) && (
             <section className="card stack">

@@ -17,6 +17,7 @@ import { benchmarkValue, buildState, netContributions, value } from "./portfolio
 import { getCloses } from "./prices";
 import { cashAdjustment, reconcile, splitTransaction, storedCount, storedKey, type PreviousState } from "./reconcile";
 import { dropMirroredCash, normalizeWallet } from "./import/wallet";
+import { fillReportGaps, type KnownBalance } from "./import/mercadoPago";
 import { settle } from "./import/settle";
 import { toHolding, toTx } from "./data";
 import { z } from "zod";
@@ -83,6 +84,15 @@ async function findCached(db: SupabaseClient, portfolioId: string, hash: string)
     .eq("portfolio_id", portfolioId).eq("hash", hash).eq("parser_version", PARSER_VERSION).neq("kind", "unknown").not("parsed", "is", null)
     .order("created_at", { ascending: false }).limit(1);
   return (data?.[0] as DocRow | undefined) ?? null;
+}
+
+/** Saldos de reportes de período ya confirmados en la cartera (sin contar los de esta carga). */
+async function knownBalances(db: SupabaseClient, portfolioId: string, exclude: string[]): Promise<KnownBalance[]> {
+  const { data } = await db.from("documents").select("id, parsed").eq("portfolio_id", portfolioId).eq("status", "confirmed");
+  return (data ?? []).flatMap((r) => {
+    const p = (r.parsed as ParsedDocument | null)?.period;
+    return p && !exclude.includes(r.id as string) ? [{ end: p.end, balance: p.balance }] : [];
+  });
 }
 
 /** Aviso para un archivo que ya se había cargado y confirmado antes. */
@@ -172,6 +182,9 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
     if (!data.success) continue;
     docs.push({ ...d, data: data.data, id });
   }
+  // Reportes de billetera cortados (Mercado Pago): se cierran con el saldo del período anterior,
+  // incluidos los reportes de cargas anteriores (para no volver a sumar lo que ya está en la cartera).
+  const gapNotes = docs.some((d) => d.period) ? fillReportGaps(docs, await knownBalances(db, portfolioId, documentIds)) : [];
   // Billeteras (todo en un fondo): se llevan a una sola forma antes de convertir y combinar.
   dropMirroredCash(docs);
   const wallet = normalizeWallet(docs);
@@ -179,7 +192,8 @@ export async function combine(db: SupabaseClient, portfolioId: string, documentI
   const batch = mergeDocuments(docs);
   const history = docs.flatMap((d) => d.history ?? []);
   const { prev, keys, txs: stored } = await previousState(db, portfolioId);
-  const { rec, notes } = settle({ batch, wallet, prev, keys, stored, history });
+  const { rec, notes: settleNotes } = settle({ batch, wallet, prev, keys, stored, history });
+  const notes = [...gapNotes, ...settleNotes];
   // Valor con los movimientos posteriores al corte ya aplicados (el corte puede ser viejo).
   const lastTx = batch.asOf ? batch.transactions.filter((t) => t.date > batch.asOf!).map((t) => t.date).sort().at(-1) : undefined;
   const projected = batch.holdings.length && batch.asOf && lastTx

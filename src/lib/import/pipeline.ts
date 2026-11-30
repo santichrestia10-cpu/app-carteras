@@ -11,6 +11,7 @@ import { decodeText, detectFormat, readTabular, sheetsToText, type Sheet } from 
 import { guessPlatform, parseSheets, quality } from "./tabular";
 export { chunkText };
 import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./dedupe";
+import { readMercadoPagoReport } from "./mercadoPago";
 import { byDateThenInflows } from "../reconcile";
 
 export interface UploadedFile {
@@ -39,7 +40,7 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 /** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
-export const PARSER_VERSION = "2026-11-28a";
+export const PARSER_VERSION = "2026-11-30a";
 
 function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
   return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };
@@ -56,7 +57,8 @@ export async function parseDocument(file: UploadedFile): Promise<ParsedDocument>
   } catch (e) {
     return failed(file.name, e instanceof ReadError ? e.message : aiErrorMessage(e), "ai");
   }
-  if (doc.kind !== "unknown" && !doc.data.holdings.length && !doc.data.transactions.length && !doc.history?.length) {
+  // Un reporte anual de billetera puede traer solo el saldo: sirve igual, como punto de partida.
+  if (doc.kind !== "unknown" && !doc.data.holdings.length && !doc.data.transactions.length && !doc.history?.length && !doc.period) {
     return failed(file.name, "No encontramos tenencias ni movimientos en este archivo. Fijate que sea el reporte de tenencias, de movimientos o de resultados de la cuenta.", doc.method);
   }
   doc = cleanUp(fixFutureDate(doc));
@@ -149,6 +151,9 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     const pdf = await pdfPages(file.buffer);
     if (pdf.locked) return failed(file.name, "El PDF está protegido con contraseña. Guardalo sin contraseña (Imprimir → Guardar como PDF) o subí capturas de pantalla.", "ai");
     const text = pdf.pages.join("\n");
+    // Reportes con lector propio (sin IA): más rápido y sin errores de lectura.
+    const own = readMercadoPagoReport(text, file.name);
+    if (own) return own;
     if (text.trim().length > 300) {
       const ai = await extractWithAi({ fileName: file.name, text });
       return { fileName: file.name, method: "ai", ...ai };
