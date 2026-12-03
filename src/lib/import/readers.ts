@@ -4,6 +4,7 @@
 import ExcelJS from "exceljs";
 import Papa from "papaparse";
 import type { Cell } from "./normalize";
+import { unzipSync } from "fflate";
 
 export interface Sheet {
   name: string;
@@ -24,7 +25,7 @@ export function detectFormat(fileName: string, mime?: string | null, buffer?: Ar
   if (buffer && buffer.byteLength >= 8) {
     const b = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 4096));
     if (ascii(b, 0, 5) === "%PDF-") return "pdf";
-    if (has(b, [0x50, 0x4b, 0x03, 0x04])) return ["docx", "pptx", "zip", "odt", "numbers", "pages"].includes(ext) ? "office" : "xlsx";
+    if (has(b, [0x50, 0x4b, 0x03, 0x04])) return ["docx", "pptx", "odt", "numbers", "pages"].includes(ext) ? "office" : "xlsx";
     if (has(b, [0xd0, 0xcf, 0x11, 0xe0])) return ext === "doc" ? "office" : "xls-old";
     if (has(b, [0xff, 0xd8, 0xff]) || has(b, [0x89, 0x50, 0x4e, 0x47]) || ascii(b, 0, 4) === "GIF8" || (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WEBP")) return "image";
     if (ascii(b, 4, 8) === "ftyp" && /hei[cfs]|mif1|msf1|hev[cx]/.test(ascii(b, 8, 12))) return "heic";
@@ -159,7 +160,21 @@ export function readCsv(text: string, name = "CSV"): Sheet[] {
 
 export async function readTabular(fileName: string, buffer: ArrayBuffer): Promise<Sheet[]> {
   const fmt = detectFormat(fileName, null, buffer);
-  if (fmt === "xlsx") return readXlsx(buffer);
+  // Un ZIP que no es un Excel (ej. el historial de Binance): se leen las planillas que trae adentro.
+  if (fmt === "xlsx") {
+    const zip = unzipSync(new Uint8Array(buffer));
+    if (!zip["xl/workbook.xml"]) {
+      const inner = Object.entries(zip).filter(([n]) => /\.(csv|xlsx|txt)$/i.test(n) && !n.startsWith("__MACOSX"));
+      if (!inner.length) throw new Error("El ZIP no trae planillas.");
+      const sheets: Sheet[] = [];
+      for (const [n, bytes] of inner) {
+        const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        sheets.push(...(/\.xlsx$/i.test(n) ? await readXlsx(ab) : readCsv(decodeText(ab), n)));
+      }
+      return sheets;
+    }
+    return readXlsx(buffer);
+  }
   if (fmt === "csv") return readCsv(decodeText(buffer), fileName);
   if (fmt === "html") return readHtmlTables(decodeText(buffer), fileName);
   throw new Error(`Formato no tabular: ${fileName}`);

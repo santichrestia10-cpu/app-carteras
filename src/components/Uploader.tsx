@@ -41,7 +41,7 @@ function markNew(all: Transaction[], fresh: Transaction[]): { t: Transaction; is
 const PARALLEL = 3;
 /** Hasta este tamaño, si falla la subida al almacenamiento, el archivo se manda directo en el pedido. */
 const DIRECT_LIMIT = 4 * 1024 * 1024;
-const ACCEPT = ".xlsx,.xlsm,.xls,.csv,.tsv,.txt,.htm,.html,.json";
+const ACCEPT = ".xlsx,.xlsm,.xls,.csv,.tsv,.txt,.htm,.html,.json,.zip";
 const ACCEPT_AI = `${ACCEPT},.pdf,image/*,.heic,.heif`;
 
 export default function Uploader({ portfolioId, currency, aiEnabled }: { portfolioId: string; currency: string; aiEnabled: boolean }) {

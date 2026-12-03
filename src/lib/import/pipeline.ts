@@ -12,6 +12,7 @@ import { guessPlatform, parseSheets, quality } from "./tabular";
 export { chunkText };
 import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./dedupe";
 import { readMercadoPagoReport } from "./mercadoPago";
+import { readBinanceLedger, STABLE } from "./binance";
 import { byDateThenInflows } from "../reconcile";
 
 export interface UploadedFile {
@@ -40,7 +41,7 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 /** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
-export const PARSER_VERSION = "2026-11-30b";
+export const PARSER_VERSION = "2026-12-03a";
 
 function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
   return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };
@@ -92,7 +93,9 @@ export function cleanUp(doc: ParsedDocument, today = new Date().toISOString().sl
     .filter((t) => t.date <= today && t.date >= "1990-01-01" && !emptyTrade(t))
     .map((t) => (t.symbol ? { ...t, symbol: canonSymbol(t.symbol) } : t));
   if (future) warnings.push(`Se ignoraron ${future} movimiento(s) con fecha futura (todavía no se liquidaron).`);
-  const holdings = [...bySymbol.values()];
+  // Stablecoins (USDT, USDC…): son dólares líquidos, no una cripto que sube o baja.
+  const holdings = [...bySymbol.values()].map((h) => (STABLE.has(h.symbol) && h.assetType !== "cash"
+    ? { ...h, assetType: "cash" as const, currency: "USD", price: 1, marketValue: h.marketValue ?? h.quantity } : h));
   const noValue = holdings.filter((h) => h.assetType !== "cash" && h.price == null && h.marketValue == null).length;
   if (noValue) warnings.push(`${noValue} posición(es) no traen precio ni valor: se van a valuar con la cotización en vivo, si existe.`);
   return { ...doc, data: { ...doc.data, holdings, transactions }, warnings };
@@ -127,6 +130,9 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     }
     sheets = sheets.filter((s) => s.rows.some((r) => r?.some((c) => c != null && c !== "")));
     if (!sheets.length) return failed(file.name, "La planilla está vacía.");
+    // Historial de transacciones de Binance: lector propio.
+    const binance = readBinanceLedger(sheets, file.name);
+    if (binance) return binance;
     const platform = guessPlatform(sheets);
     const res = parseSheets(sheets, file.name);
     const tabular: ParsedDocument | null = res && { fileName: file.name, kind: res.kind, method: "tabular", data: { ...res.data, platform: res.data.platform ?? platform }, warnings: res.warnings };

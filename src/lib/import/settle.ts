@@ -11,8 +11,8 @@ import { anchorWallet, dropPhantomTwins, openingBalance, type WalletInfo } from 
 const dmy = (d: string) => d.split("-").reverse().join("/");
 const dayBefore = (d: string) => new Date(Date.parse(d) - 86400_000).toISOString().slice(0, 10);
 
-/** Bancos y billeteras: solo dejan descargar uno o dos años de movimientos. */
-const BANK_LIKE = /banco|bank|brubank|mercado ?pago|ual[aá]|naranja|personal ?pay|billetera|wallet|lemon|prex|cuenta dni|modo/i;
+/** Bancos, billeteras y exchanges cripto: solo dejan descargar uno o dos años de movimientos. */
+const BANK_LIKE = /banco|bank|brubank|mercado ?pago|ual[aá]|naranja|personal ?pay|billetera|wallet|lemon|prex|cuenta dni|modo|binance|cripto|crypto|ripio|buenbit|belo|bybit|okx|kraken|coinbase/i;
 export const isBankLike = (platform: string | null | undefined) => BANK_LIKE.test(platform ?? "");
 
 export const OPENING_IMPLIED = "Saldo inicial (lo que ya había antes del primer movimiento cargado)";

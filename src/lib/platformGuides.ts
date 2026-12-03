@@ -100,6 +100,25 @@ export const GUIDES: PlatformGuide[] = [
     note: "La primera vez subí también la carta del cierre anterior, que trae el saldo inicial. Podés mezclar reportes anuales y trimestrales: lo que se repite se cuenta una sola vez.",
   },
   {
+    name: "Binance",
+    aliases: ["binance.com", "bnb"],
+    portal: "https://www.binance.com/es-AR/my/wallet/account/main",
+    files: [
+      {
+        role: "holdings", name: "Estado de cuenta (lo que tenés hoy)", required: true,
+        where: "Solo desde la web: Billetera → Estado de cuenta → elegí la fecha (la de ayer) y \"Todas\" las billeteras → Buscar → Exportar como imagen (JPEG). También sirve una captura de Billetera → Resumen con la lista de tus activos.",
+        fileHint: "una imagen o PDF con tus saldos",
+      },
+      {
+        role: "history", name: "Historial de transacciones (CSV)",
+        url: "https://www.binance.com/es-AR/my/wallet/history/deposit-crypto",
+        where: "Billetera → Historial de transacciones → ícono de exportar → \"Exportar registros de transacciones\" → Cuentas y monedas: Todas → rango de hasta 12 meses → Generar → Descargar. Subí el ZIP tal cual, sin descomprimir.",
+        fileHint: "un .zip o .csv con columnas UTC_Time, Account, Operation, Coin, Change",
+      },
+    ],
+    note: "Con el estado de cuenta solo ya ves tu cartera. El historial suma compras, ventas, depósitos y rendimientos de Earn. Binance deja descargar hasta 12 meses por vez: para más tiempo, generá un archivo por año y subilos todos juntos. Lo que ya tenías antes del primer movimiento se toma como saldo inicial, no como ganancia.",
+  },
+  {
     name: "Cocos Capital",
     aliases: ["cocos"],
     portal: "https://app.cocos.capital/login",
