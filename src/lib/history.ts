@@ -4,7 +4,7 @@
  * Así se sabe qué había cada semana y se valoriza con el precio de ese día.
  */
 import type { Holding, Transaction } from "./model";
-import { benchmarkValue, netContributions } from "./portfolio";
+import { benchmarkValue } from "./portfolio";
 
 export type Series = { date: string; close: number }[];
 
@@ -62,25 +62,59 @@ export function reconstruct(
     if (h.assetType === "cash") cash += h.marketValue ?? h.quantity;
     else qty.set(h.symbol, (qty.get(h.symbol) ?? 0) + h.quantity);
   }
+  // Índices por símbolo, armados una sola vez (antes se recorrían todos los movimientos en
+  // cada consulta: con miles de movimientos, la cuenta tardaba casi un segundo).
+  const bySymbol = new Map<string, Transaction[]>();
+  for (const t of [...transactions].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (!t.symbol) continue;
+    const list = bySymbol.get(t.symbol);
+    if (list) list.push(t); else bySymbol.set(t.symbol, [t]);
+  }
+  const priced = new Map([...bySymbol].map(([sym, list]) => [sym, list.filter((x) => x.price)]));
+  const holdingPrice = new Map(anchor.holdings.map((h) => [h.symbol, h.price ?? (h.marketValue && h.quantity ? h.marketValue / h.quantity : null)]));
   // Último precio de operación conocido por símbolo, para cuando no hay cotización.
   const lastTrade = (sym: string, date: string) => {
-    const t = transactions.filter((x) => x.symbol === sym && x.price && x.date <= date).sort((a, b) => b.date.localeCompare(a.date))[0];
+    const list = priced.get(sym) ?? [];
+    let lo = 0, hi = list.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].date <= date) { found = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    const t = found >= 0 ? list[found] : null;
     if (t?.price) return t.price / splitFactorAfter(sym, t.date);
-    const h = anchor.holdings.find((x) => x.symbol === sym);
-    return h?.price ?? (h?.marketValue && h.quantity ? h.marketValue / h.quantity : null);
+    return holdingPrice.get(sym) ?? null;
   };
   // Factor de los splits ocurridos después de una fecha (para pasar a "acciones de hoy").
+  const memo = new Map<string, number>();
   const splitFactorAfter = (sym: string, date: string) => {
+    const list = bySymbol.get(sym) ?? [];
+    if (!list.some((x) => x.type === "split")) return 1;
+    const key = `${sym}|${date}`;
+    const known = memo.get(key);
+    if (known != null) return known;
     let f = 1;
-    const splits = transactions.filter((x) => x.type === "split" && x.symbol === sym && x.date > date && x.quantity).sort((a, b) => a.date.localeCompare(b.date));
-    let shares = transactions.filter((x) => x.symbol === sym && x.date <= (splits[0]?.date ?? date) && QTY_SIGN[x.type] && x.type !== "split")
+    const splits = list.filter((x) => x.type === "split" && x.date > date && x.quantity);
+    let shares = list.filter((x) => x.date <= (splits[0]?.date ?? date) && QTY_SIGN[x.type] && x.type !== "split")
       .reduce((s, x) => s + QTY_SIGN[x.type]! * (x.quantity ?? 0), 0);
     for (const sp of splits) {
       if (shares > 0) { const k = (shares + sp.quantity!) / shares; f *= k; shares *= k; }
     }
+    memo.set(key, f);
     return f;
   };
-  const flows = transactions.filter((t) => t.type === "deposit" || t.type === "withdrawal");
+  const flows = transactions.filter((t) => t.type === "deposit" || t.type === "withdrawal").sort((a, b) => a.date.localeCompare(b.date));
+  // Aportes acumulados hasta cada fecha (búsqueda binaria sobre la suma acumulada).
+  const cum: number[] = [];
+  flows.forEach((t, k) => cum.push((cum[k - 1] ?? 0) + (t.type === "deposit" ? 1 : -1) * Math.abs(t.amount ?? 0)));
+  const flowsUpTo = (date: string) => {
+    let lo = 0, hi = flows.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (flows[mid].date <= date) { found = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return found;
+  };
+  const contributionsUpTo = (date: string) => { const k = flowsUpTo(date); return k < 0 ? 0 : cum[k]; };
   const out: HistoryPointOut[] = [];
   let i = 0;
   for (const date of [...dates].filter((d) => d <= anchor.asOf).sort((a, b) => b.localeCompare(a))) {
@@ -105,8 +139,8 @@ export function reconstruct(
       value += q * (p ?? 0);
       vals.push({ symbol: sym, value: q * (p ?? 0) });
     }
-    const contributions = netContributions(transactions, date) || null;
-    const bench = benchmark ? benchmarkValue(flows.filter((t) => t.date <= date), (d) => closeOn(benchmark, d), closeOn(benchmark, date)) : null;
+    const contributions = contributionsUpTo(date) || null;
+    const bench = benchmark ? benchmarkValue(flows.slice(0, flowsUpTo(date) + 1), (d) => closeOn(benchmark, d), closeOn(benchmark, date)) : null;
     out.push({ date, value, contributions, benchmark: bench, approx, cash, top: vals.sort((a, b) => b.value - a.value).slice(0, 3) });
   }
   // Antes del primer movimiento la cuenta no existía: se descartan esos puntos.
