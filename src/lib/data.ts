@@ -5,7 +5,7 @@ import "server-only";
  */
 import type { AssetType, Holding, Transaction, TxType } from "./model";
 import { benchmarkValue, buildState, netContributions, value, type Valuation } from "./portfolio";
-import { getArQuotes, getCloses, getQuotes } from "./prices";
+import { getArQuotes, getCloses, getCryptoQuotes, getQuotes, isCryptoPosition } from "./prices";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { isLocalListing, normCurrency } from "./fx";
@@ -101,19 +101,24 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean; cli
   // 3ª ronda en paralelo: cotizaciones (incluido el índice) e historial del índice.
   // Lo que cotiza en otra moneda (CEDEARs, bonos en pesos…) se valúa con el precio del
   // documento: el mismo ticker en EE.UU. es otro instrumento (ej. ratio del CEDEAR).
-  const symbols = state.positions
-    .filter((p) => p.assetType !== "cash" && !isLocalListing(p.currency, portfolio.base_currency) && /^[A-Z0-9.\-]{1,12}$/.test(p.symbol))
-    .map((p) => p.symbol);
+  const quotable = state.positions
+    .filter((p) => p.assetType !== "cash" && !isLocalListing(p.currency, portfolio.base_currency) && /^[A-Z0-9.\-]{1,15}$/.test(p.symbol));
+  // Las criptos tienen su propia fuente: el mismo ticker en la bolsa es otro instrumento.
+  const crypto = quotable.filter((p) => isCryptoPosition(p.assetType, portfolio.platform)).map((p) => p.symbol);
+  const symbols = quotable.filter((p) => !crypto.includes(p.symbol) && p.symbol.length <= 12).map((p) => p.symbol);
   // Lo que cotiza en pesos: precio en vivo de BYMA pasado a dólares (solo carteras en USD).
   const arPositions = portfolio.base_currency === "USD"
     ? state.positions.filter((p) => p.assetType !== "cash" && normCurrency(p.currency) === "ARS")
     : [];
-  const [quotes, closes, arQuotes] = await Promise.all([
+  const [quotes, closes, arQuotes, cryptoQuotes] = await Promise.all([
     getQuotes(wantBench ? [...symbols, portfolio.benchmark] : symbols),
     wantBench ? getCloses(portfolio.benchmark, flows.map((t) => t.date)) : Promise.resolve({} as Record<string, number>),
     getArQuotes(arPositions),
+    getCryptoQuotes(crypto),
   ]);
-  const valuation = value(state, { ...quotes, ...arQuotes });
+  // Sin la cotización de una cripto se usa el precio del documento, nunca el de un homónimo en la bolsa.
+  const stockQuotes = Object.fromEntries(Object.entries(quotes).filter(([s]) => !crypto.includes(s)));
+  const valuation = value(state, { ...stockQuotes, ...arQuotes, ...cryptoQuotes });
   const net = contributions ? valuation.total - contributions : null;
   const bench = wantBench ? benchmarkValue(flows, (d) => closes[d] ?? null, quotes[portfolio.benchmark]?.price ?? null) : null;
 

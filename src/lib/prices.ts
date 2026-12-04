@@ -225,3 +225,81 @@ export async function getArQuotes(positions: { symbol: string; lastKnownPrice: n
   }
   return out;
 }
+
+// ---------- Criptomonedas ----------
+// Las cotizaciones de acciones no sirven para cripto: "BTC" o "ROBO" en la bolsa de EE.UU. son
+// otros instrumentos (un fondo, un ETF). Las criptos se valúan con los datos públicos de mercado
+// de Binance (data-api.binance.vision: sin clave y sin bloqueo por región), contra USDT.
+
+const CRYPTO_PLATFORM = /binance|cripto|crypto|ripio|buenbit|belo|bybit|okx|kraken|coinbase|bitso|lemon/i;
+/** ¿Este símbolo es una criptomoneda? Por el tipo de activo, o porque la cartera es de un exchange. */
+export function isCryptoPosition(assetType: string | null | undefined, platform: string | null | undefined): boolean {
+  return assetType === "crypto" || CRYPTO_PLATFORM.test(platform ?? "");
+}
+const cryptoKey = (s: string) => `C:${s}`;
+const BINANCE_DATA = "https://data-api.binance.vision/api/v3";
+
+async function binanceTicker(symbol: string): Promise<Quote | null> {
+  const d = (await fetchJson(`${BINANCE_DATA}/ticker/24hr?symbol=${encodeURIComponent(symbol)}USDT`)) as { lastPrice?: string; priceChangePercent?: string; closeTime?: number };
+  const price = Number(d.lastPrice);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  return { price, changePct: d.priceChangePercent != null ? Number(d.priceChangePercent) / 100 : null, asOf: d.closeTime ? new Date(d.closeTime).toISOString() : null };
+}
+
+/** Cotización actual de criptos en dólares (caché de 15 minutos, como las acciones). */
+export async function getCryptoQuotes(symbols: string[]): Promise<Record<string, Quote>> {
+  const unique = [...new Set(symbols.filter((s) => /^[A-Z0-9]{1,15}$/.test(s)))];
+  if (!unique.length) return {};
+  const db = createServiceClient();
+  const out: Record<string, Quote> = {};
+  let stale = unique;
+  if (db) {
+    const { data } = await db.from("quotes").select("symbol, price, change_pct, fetched_at").in("symbol", unique.map(cryptoKey));
+    const limit = Date.now() - FRESH_MINUTES * 60_000;
+    for (const r of data ?? []) out[r.symbol.slice(2)] = { price: Number(r.price), changePct: r.change_pct == null ? null : Number(r.change_pct), asOf: r.fetched_at };
+    stale = unique.filter((s) => !data?.some((r) => r.symbol === cryptoKey(s) && new Date(r.fetched_at).getTime() > limit));
+  }
+  if (!stale.length) return out;
+  const fresh: Record<string, Quote> = {};
+  const results = await Promise.allSettled(stale.slice(0, 60).map((s) => binanceTicker(s)));
+  results.forEach((r, i) => { if (r.status === "fulfilled" && r.value) fresh[stale[i]] = r.value; });
+  Object.assign(out, fresh);
+  if (db && Object.keys(fresh).length) {
+    await db.from("quotes").upsert(Object.entries(fresh).map(([s, q]) => ({ symbol: cryptoKey(s), price: q.price, change_pct: q.changePct ?? null, fetched_at: new Date().toISOString() })));
+  }
+  return out;
+}
+
+/** Cierres diarios de criptos (velas de Binance contra USDT), con caché en price_history. */
+export async function getCryptoSeries(symbols: string[], from: string, to: string): Promise<Record<string, Series>> {
+  const unique = [...new Set(symbols.filter((s) => /^[A-Z0-9]{1,15}$/.test(s)))];
+  const series: Record<string, Series> = Object.fromEntries(unique.map((s) => [s, []]));
+  if (!unique.length) return series;
+  const db = createServiceClient();
+  const DAY = 86400_000;
+  const start = new Date(Date.parse(from) - 10 * DAY).toISOString().slice(0, 10);
+  if (db) {
+    for (let offset = 0; ; offset += 1000) {
+      const { data } = await db.from("price_history").select("symbol, date, close").in("symbol", unique.map(cryptoKey)).gte("date", start).lte("date", to).order("date").range(offset, offset + 999);
+      (data ?? []).forEach((r) => series[r.symbol.slice(2)]?.push({ date: r.date, close: Number(r.close) }));
+      if (!data || data.length < 1000) break;
+    }
+  }
+  const covered = (s: Series) => s.length > 0 && Date.parse(s[0].date) <= Date.parse(from) + 7 * DAY && Date.parse(s.at(-1)!.date) >= Date.parse(to) - 3 * DAY;
+  await Promise.allSettled(unique.filter((s) => !covered(series[s])).slice(0, 40).map(async (sym) => {
+    const rows: Series = [];
+    let t = Date.parse(start);
+    const end = Date.parse(to) + DAY;
+    while (t < end) {
+      const k = (await fetchJson(`${BINANCE_DATA}/klines?symbol=${encodeURIComponent(sym)}USDT&interval=1d&startTime=${t}&endTime=${end}&limit=1000`)) as [number, string, string, string, string][];
+      if (!Array.isArray(k) || !k.length) break;
+      k.forEach((c) => rows.push({ date: new Date(c[0]).toISOString().slice(0, 10), close: Number(c[4]) }));
+      t = k.at(-1)![0] + DAY;
+      if (k.length < 1000) break;
+    }
+    if (!rows.length) return;
+    series[sym] = rows;
+    if (db) await db.from("price_history").upsert(rows.map((r) => ({ symbol: cryptoKey(sym), ...r })));
+  }));
+  return series;
+}

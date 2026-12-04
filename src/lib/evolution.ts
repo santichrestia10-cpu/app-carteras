@@ -3,7 +3,7 @@ import "server-only";
 import type { PortfolioView } from "./data";
 import { reconstruct, weeklyDates } from "./history";
 import { netContributions } from "./portfolio";
-import { getSeries } from "./prices";
+import { getCryptoSeries, getSeries, isCryptoPosition } from "./prices";
 import { isLocalListing } from "./fx";
 
 export type EvoPoint = {
@@ -32,8 +32,15 @@ export async function evolution(v: PortfolioView, budget = 7): Promise<{ points:
     const symbols = [...new Set([
       ...v.transactions.map((t) => t.symbol).filter((x): x is string => Boolean(x)),
       ...v.anchorHoldings.filter((h) => h.assetType !== "cash").map((h) => h.symbol),
-    ])].filter((s) => !local.has(s) && /^[A-Z0-9.\-]{1,12}$/.test(s));
-    const res = await getSeries([v.benchmark.symbol, ...symbols], firstTx, anchor.as_of, budget);
+    ])].filter((s) => !local.has(s) && /^[A-Z0-9.\-]{1,15}$/.test(s));
+    // Criptos: velas de Binance; el resto, el proveedor de acciones.
+    const cryptoType = new Map(v.anchorHoldings.map((h) => [h.symbol, h.assetType]));
+    const crypto = symbols.filter((s) => isCryptoPosition(cryptoType.get(s), v.portfolio.platform));
+    const [res, cryptoSeries] = await Promise.all([
+      getSeries([v.benchmark.symbol, ...symbols.filter((s) => !crypto.includes(s))], firstTx, anchor.as_of, budget),
+      getCryptoSeries(crypto, firstTx, anchor.as_of),
+    ]);
+    Object.assign(res.series, cryptoSeries);
     missing = res.missing;
     const dates = weeklyDates(firstTx, anchor.as_of, v.snapshots.map((s) => s.as_of));
     rebuilt = reconstruct({ asOf: anchor.as_of, holdings: v.anchorHoldings }, v.transactions, dates, res.series, res.series[v.benchmark.symbol])

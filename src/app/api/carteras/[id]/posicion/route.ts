@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { toTx } from "@/lib/data";
 import { positionHistory } from "@/lib/history";
-import { getSeries } from "@/lib/prices";
+import { getCryptoSeries, getSeries, isCryptoPosition } from "@/lib/prices";
 import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 30;
@@ -24,22 +24,28 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
   if (!symbol || !Number.isFinite(quantity)) return NextResponse.json({ error: "Faltan datos." }, { status: 400 });
 
   const supabase = await createClient();
-  const { data: rows, error } = await supabase.from("transactions")
-    .select("id, date, type, symbol, quantity, price, fees, amount, currency, description")
-    .eq("portfolio_id", id).eq("symbol", symbol).order("date");
+  const [{ data: rows, error }, { data: pf }] = await Promise.all([
+    supabase.from("transactions")
+      .select("id, date, type, symbol, quantity, price, fees, amount, currency, description")
+      .eq("portfolio_id", id).eq("symbol", symbol).order("date"),
+    supabase.from("portfolios").select("platform").eq("id", id).maybeSingle(),
+  ]);
   if (error) return NextResponse.json({ error: "No se pudieron leer las operaciones." }, { status: 500 });
   const txs = (rows ?? []).map(toTx);
   const trades = txs.filter((t) => t.type === "buy" || t.type === "sell" || t.type === "split")
     .map((t) => ({ date: t.date, type: t.type, quantity: t.quantity, price: t.price, amount: t.amount }));
   const headers = { "Cache-Control": "private, max-age=300" };
 
-  if (local || !/^[A-Z0-9.\-]{1,12}$/.test(symbol)) {
+  if (local || !/^[A-Z0-9.\-]{1,15}$/.test(symbol)) {
     return NextResponse.json({ points: [], trades, cost, note: "No hay historial de precios para este instrumento: se muestran solo sus operaciones." }, { headers });
   }
   const today = day(Date.now());
   const firstBuy = txs.find((t) => t.type === "buy" || t.type === "transfer_in")?.date;
   const from = firstBuy ? day(Date.parse(firstBuy) - 14 * 86400_000) : day(Date.now() - 180 * 86400_000);
-  const { series, missing } = await getSeries([symbol], from, today, 1);
+  const crypto = isCryptoPosition(sp.get("t"), pf?.platform);
+  const { series, missing } = crypto
+    ? { series: await getCryptoSeries([symbol], from, today), missing: [] as string[] }
+    : await getSeries([symbol], from, today, 1);
   const s = series[symbol] ?? [];
   if (!s.length) {
     return NextResponse.json({ points: [], trades, cost, retry: missing.length > 0, note: missing.length ? "Trayendo el historial de precios…" : "El proveedor no tiene historial para este ticker." });
