@@ -1,6 +1,8 @@
 /**
  * Lector propio (sin IA) del "Historial de transacciones" de Binance (CSV o Excel, también dentro
- * del ZIP que entrega Binance). Columnas: User_ID, UTC_Time, Account, Operation, Coin, Change, Remark.
+ * del ZIP que entrega Binance). Columnas: User_ID, UTC_Time, Account, Operation, Coin, Change, Remark,
+ * o en castellano (ID de usuario, Tiempo, Cuenta, Operación, Moneda, Cambio, Observación), con o sin
+ * filas de encabezado arriba (nombre, período…).
  *
  * Es un libro mayor: cada fila es el cambio de saldo de UNA moneda en UNA cuenta (Spot, Funding,
  * Earn…). Una compra son varias filas en el mismo segundo (lo que entra, lo que sale, la comisión).
@@ -16,7 +18,7 @@
  *  - Sin saldos: el historial de Binance llega como mucho a un año por descarga. Las tenencias salen
  *    del Estado de cuenta (Account Statement) o de una captura de la billetera.
  */
-import type { ParsedDocument, Transaction } from "../model";
+import type { Holding, ParsedDocument, Transaction } from "../model";
 import type { Sheet } from "./readers";
 
 export const STABLE = new Set(["USDT", "USDC", "FDUSD", "BUSD", "TUSD", "DAI", "USDP", "PYUSD", "USD1", "USDE"]);
@@ -27,7 +29,7 @@ const cashCurrency = (c: string) => (STABLE.has(c) ? "USD" : c);
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const HEADERS: Record<string, string[]> = {
-  time: ["utc_time", "utc time", "hora utc", "time", "fecha"],
+  time: ["utc_time", "utc time", "hora utc", "time", "tiempo", "fecha", "fecha y hora", "hora"],
   account: ["account", "cuenta"],
   operation: ["operation", "operacion"],
   coin: ["coin", "moneda", "activo"],
@@ -65,6 +67,18 @@ const INCOME = /interest|rewards?|distribution|airdrop|cashback|commission|refer
 const DEPOSIT = /^deposit$|fiat deposit|p2p|buy crypto|binance pay|^pay|send|receive|card cashback|gift card|red packet|crypto box/;
 const WITHDRAW = /^withdraw|fiat withdraw|card spending/;
 
+const seconds = (t: string) => Date.parse(`${t.replace(" ", "T")}Z`) / 1000;
+/** Junta filas separadas por hasta 2 segundos (una operación de Convert o de compra). */
+function groupByMoment(rows: Row[]): Row[][] {
+  const out: Row[][] = [];
+  for (const r of [...rows].sort((a, b) => a.time.localeCompare(b.time))) {
+    const last = out.at(-1);
+    if (last && seconds(r.time) - seconds(last.at(-1)!.time) <= 2) last.push(r);
+    else out.push([r]);
+  }
+  return out;
+}
+
 /** Lee el historial si las columnas son las de Binance. */
 export function readBinanceLedger(sheets: Sheet[], fileName: string): ParsedDocument | null {
   const rows: Row[] = [];
@@ -87,18 +101,22 @@ export function readBinanceLedger(sheets: Sheet[], fileName: string): ParsedDocu
 
   const tx: Transaction[] = [];
   const unknown = new Map<string, number>();
-  let swaps = 0, cryptoIn = 0, cryptoOut = 0;
+  let swaps = 0, cryptoIn = 0;
   const date = (t: string) => t.slice(0, 10);
 
-  // 1) Operaciones de compra/venta: se agrupan por segundo.
-  const groups = new Map<string, Row[]>();
+  // 1) Operaciones de compra/venta: se juntan las filas que caen en el mismo momento (Binance
+  //    Convert anota cada punta con hasta un segundo de diferencia, y a veces en otra cuenta).
+  const tradeRows: Row[] = [];
+  // Rendimientos: Earn paga todos los días; se suman por moneda y mes (un movimiento por mes).
+  const income = new Map<string, { date: string; coin: string; qty: number; n: number }>();
   for (const r of rows) {
     if (INTERNAL.test(r.op)) continue;
-    if (TRADE.test(r.op)) { groups.set(r.time, [...(groups.get(r.time) ?? []), r]); continue; }
+    if (TRADE.test(r.op)) { tradeRows.push(r); continue; }
     const d = date(r.time);
     if (INCOME.test(r.op) && r.change > 0) {
-      if (isCash(r.coin)) tx.push({ date: d, type: "interest", symbol: null, quantity: null, price: null, amount: r.change, fees: null, currency: cashCurrency(r.coin), description: `Rendimiento ${r.coin} (Binance)` });
-      else tx.push({ date: d, type: "transfer_in", symbol: r.coin, quantity: r.change, price: null, amount: 0, fees: null, currency: "USD", description: `Rendimiento en ${r.coin} (Binance)` });
+      const key = `${r.coin}|${d.slice(0, 7)}`;
+      const cur = income.get(key) ?? { date: d, coin: r.coin, qty: 0, n: 0 };
+      income.set(key, { date: d > cur.date ? d : cur.date, coin: r.coin, qty: cur.qty + r.change, n: cur.n + 1 });
       continue;
     }
     const inflow = r.change > 0;
@@ -106,15 +124,21 @@ export function readBinanceLedger(sheets: Sheet[], fileName: string): ParsedDocu
       if (isCash(r.coin)) tx.push({ date: d, type: inflow ? "deposit" : "withdrawal", symbol: null, quantity: null, price: null, amount: r.change, fees: null, currency: cashCurrency(r.coin), description: `${inflow ? "Ingreso" : "Retiro"} de ${r.coin}` });
       else {
         tx.push({ date: d, type: inflow ? "transfer_in" : "transfer_out", symbol: r.coin, quantity: Math.abs(r.change), price: null, amount: inflow ? null : null, fees: null, currency: "USD", description: `${inflow ? "Ingreso" : "Retiro"} de ${r.coin} desde/hacia otra billetera` });
-        if (inflow) cryptoIn++; else cryptoOut++;
+        if (inflow) cryptoIn++;
       }
       continue;
     }
     unknown.set(r.op, (unknown.get(r.op) ?? 0) + 1);
   }
 
-  for (const [time, g] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-    const d = date(time);
+  for (const { coin, qty, date: d, n } of income.values()) {
+    const many = n > 1 ? ` · ${n} pagos del mes` : "";
+    if (isCash(coin)) tx.push({ date: d, type: "interest", symbol: null, quantity: null, price: null, amount: qty, fees: null, currency: cashCurrency(coin), description: `Rendimiento ${coin} (Binance)${many}` });
+    else tx.push({ date: d, type: "transfer_in", symbol: coin, quantity: qty, price: null, amount: 0, fees: null, currency: "USD", description: `Rendimiento en ${coin} (Binance)${many}` });
+  }
+
+  for (const g of groupByMoment(tradeRows)) {
+    const d = date(g[0].time);
     const isFee = (r: Row) => /fee/.test(r.op);
     // Totales por moneda (las comisiones se descuentan de lo que corresponda).
     const net = new Map<string, number>();
@@ -154,6 +178,58 @@ export function readBinanceLedger(sheets: Sheet[], fileName: string): ParsedDocu
   return {
     fileName, kind: "transactions", method: "tabular",
     data: { platform: "Binance", accountName: null, currency: "USD", asOf: dates.at(-1) ?? null, holdings: [], transactions: tx, cash: null, fx: null },
+    warnings,
+  };
+}
+
+const MONTHS: Record<string, string> = { january: "01", february: "02", march: "03", april: "04", may: "05", june: "06", july: "07", august: "08", september: "09", october: "10", november: "11", december: "12" };
+const usd = (s: string) => Number(s.replace(/[$,\s]/g, ""));
+
+/** ¿Es el "Estado de cuenta" (Account Statement) en PDF de Binance? */
+export function isBinanceStatement(text: string): boolean {
+  return /ACCOUNT STATEMENT/.test(text) && /binance/i.test(text) && /Crypto Holdings \(As of/i.test(text);
+}
+
+/**
+ * Lector propio del Estado de cuenta de Binance (PDF). Toma la sección "Crypto Holdings", que trae
+ * TODOS los activos (el resumen de la primera hoja solo muestra los 10 principales), y usa como
+ * fecha del corte el cierre del período (no el día en que se emitió el reporte).
+ */
+export function readBinanceStatement(text: string, fileName: string): ParsedDocument | null {
+  if (!isBinanceStatement(text)) return null;
+  const asOfM = text.match(/Crypto Holdings \(As of (\w+) (\d{1,2}), (\d{4})\)/i);
+  const month = asOfM && MONTHS[asOfM[1].toLowerCase()];
+  if (!asOfM || !month) return null;
+  const asOf = `${asOfM[3]}-${month}-${asOfM[2].padStart(2, "0")}`;
+  const start = text.search(/Crypto Holdings \(As of/i);
+  const end = text.slice(start).search(/Stock Holdings \(As of|Alpha Holdings \(As of/i);
+  const lines = text.slice(start, end > 0 ? start + end : undefined).split("\n").map((l) => l.trim()).filter(Boolean);
+  // Cada activo: una línea con el símbolo y otra con "Nombre $precio $cambio cantidad cambio $valor $cambio".
+  const ROW = /^(.*?)\s*\$(-?[\d,]+\.?\d*) \$(-?[\d,]+\.?\d*) (-?[\d.]+) (-?[\d.]+) \$(-?[\d,]+\.?\d*) \$(-?[\d,]+\.?\d*)$/;
+  const holdings: Holding[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const m = lines[i].match(ROW);
+    const symbol = lines[i - 1];
+    if (!m || !/^[A-Z0-9]{1,15}$/.test(symbol)) continue;
+    const quantity = Number(m[4]);
+    if (!quantity) continue;
+    const price = usd(m[2]);
+    const cash = STABLE.has(symbol);
+    holdings.push({
+      symbol, name: m[1] || symbol, assetType: cash ? "cash" : "crypto", quantity,
+      price: cash ? 1 : price, marketValue: cash ? quantity : quantity * price, costBasis: null, currency: "USD",
+    });
+  }
+  if (!holdings.length) return null;
+  const warnings: string[] = [];
+  const total = text.match(/Total Account Value(?: \(Net of Debt\))?:?\s*([\d,]+\.\d+) USD/);
+  const sum = holdings.reduce((a, h) => a + (h.marketValue ?? 0), 0);
+  if (total && Math.abs(sum - usd(total[1])) > Math.max(1, usd(total[1]) * 0.01)) {
+    warnings.push(`Las tenencias suman US$ ${sum.toFixed(2)} y el estado de cuenta informa US$ ${usd(total[1]).toFixed(2)}: puede faltar algún activo (por ejemplo, de Futuros u Opciones).`);
+  }
+  return {
+    fileName, kind: "holdings", method: "tabular",
+    data: { platform: "Binance", accountName: null, currency: "USD", asOf, holdings, transactions: [], cash: null, fx: null },
     warnings,
   };
 }
