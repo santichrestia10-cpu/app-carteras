@@ -12,6 +12,23 @@ import { unstable_cache } from "next/cache";
 import { createServiceClient } from "./supabase/server";
 
 const FRESH_MINUTES = 15;
+/** Un símbolo sin cotización (bono, fondo, cripto sin par) se vuelve a probar recién a las 6 horas. */
+const NONE_MINUTES = 360;
+const isFresh = (r: { price: number | string; fetched_at: string }) =>
+  Date.now() - new Date(r.fetched_at).getTime() < (Number(r.price) > 0 ? FRESH_MINUTES : NONE_MINUTES) * 60_000;
+
+/**
+ * Guarda lo traído y también lo que no tuvo cotización (precio 0): antes se volvía a pedir al
+ * proveedor en cada visita, y en carteras con bonos o fondos eso era lo que más demoraba.
+ */
+async function saveQuotes(db: NonNullable<ReturnType<typeof createServiceClient>>, asked: string[], fresh: Record<string, Quote>, key: (s: string) => string) {
+  if (!asked.length) return;
+  const now = new Date().toISOString();
+  await db.from("quotes").upsert(asked.map((s) => {
+    const q = fresh[s];
+    return { symbol: key(s), price: q?.price ?? 0, change_pct: q?.changePct ?? null, fetched_at: now };
+  }));
+}
 
 async function fetchJson(url: string): Promise<unknown> {
   const res = await fetch(url, { cache: "no-store" });
@@ -54,19 +71,20 @@ export async function getQuotes(symbols: string[]): Promise<Record<string, Quote
   let stale = unique;
   if (db) {
     const { data } = await db.from("quotes").select("symbol, price, change_pct, fetched_at").in("symbol", unique);
-    const limit = Date.now() - FRESH_MINUTES * 60_000;
     for (const r of data ?? []) {
-      out[r.symbol] = { price: Number(r.price), changePct: r.change_pct == null ? null : Number(r.change_pct), asOf: r.fetched_at };
+      if (Number(r.price) > 0) out[r.symbol] = { price: Number(r.price), changePct: r.change_pct == null ? null : Number(r.change_pct), asOf: r.fetched_at };
     }
-    stale = unique.filter((s) => !data?.some((r) => r.symbol === s && new Date(r.fetched_at).getTime() > limit));
+    stale = unique.filter((s) => !data?.some((r) => r.symbol === s && isFresh(r)));
   }
   if (!stale.length || !pricesConfigured()) return out;
 
   const fresh: Record<string, Quote> = {};
+  // Solo se marca "sin cotización" lo que el proveedor contestó (no lo que falló por la red).
+  const answered = new Set<string>();
   try {
     if (process.env.FINNHUB_API_KEY) {
       const results = await Promise.allSettled(stale.slice(0, 50).map((s) => finnhubQuote(s)));
-      results.forEach((r, i) => { if (r.status === "fulfilled" && r.value) fresh[stale[i]] = r.value; });
+      results.forEach((r, i) => { if (r.status === "fulfilled") { answered.add(stale[i]); if (r.value) fresh[stale[i]] = r.value; } });
     }
     const missing = stale.filter((s) => !fresh[s]);
     if (missing.length && process.env.TWELVEDATA_API_KEY) Object.assign(fresh, await twelveQuotes(missing.slice(0, 8)));
@@ -74,11 +92,7 @@ export async function getQuotes(symbols: string[]): Promise<Record<string, Quote
     // Si el proveedor falla, quedan los precios de la caché o de los documentos.
   }
   Object.assign(out, fresh);
-  if (db && Object.keys(fresh).length) {
-    await db.from("quotes").upsert(
-      Object.entries(fresh).map(([symbol, q]) => ({ symbol, price: q.price, change_pct: q.changePct ?? null, fetched_at: new Date().toISOString() })),
-    );
-  }
+  if (db) await saveQuotes(db, [...new Set([...answered, ...Object.keys(fresh)])], fresh, (s) => s);
   return out;
 }
 
@@ -278,18 +292,19 @@ export async function getCryptoQuotes(symbols: string[]): Promise<Record<string,
   let stale = unique;
   if (db) {
     const { data } = await db.from("quotes").select("symbol, price, change_pct, fetched_at").in("symbol", unique.map(cryptoKey));
-    const limit = Date.now() - FRESH_MINUTES * 60_000;
-    for (const r of data ?? []) out[r.symbol.slice(2)] = { price: Number(r.price), changePct: r.change_pct == null ? null : Number(r.change_pct), asOf: r.fetched_at };
-    stale = unique.filter((s) => !data?.some((r) => r.symbol === cryptoKey(s) && new Date(r.fetched_at).getTime() > limit));
+    for (const r of data ?? []) if (Number(r.price) > 0) out[r.symbol.slice(2)] = { price: Number(r.price), changePct: r.change_pct == null ? null : Number(r.change_pct), asOf: r.fetched_at };
+    stale = unique.filter((s) => !data?.some((r) => r.symbol === cryptoKey(s) && isFresh(r)));
   }
   if (!stale.length) return out;
   const fresh: Record<string, Quote> = {};
   const results = await Promise.allSettled(stale.slice(0, 60).map((s) => binanceTicker(s)));
-  results.forEach((r, i) => { if (r.status === "fulfilled" && r.value) fresh[stale[i]] = r.value; });
+  const answered: string[] = [];
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") { answered.push(stale[i]); if (r.value) fresh[stale[i]] = r.value; }
+    else if (/HTTP 400/.test(String(r.reason))) answered.push(stale[i]); // par inexistente en Binance
+  });
   Object.assign(out, fresh);
-  if (db && Object.keys(fresh).length) {
-    await db.from("quotes").upsert(Object.entries(fresh).map(([s, q]) => ({ symbol: cryptoKey(s), price: q.price, change_pct: q.changePct ?? null, fetched_at: new Date().toISOString() })));
-  }
+  if (db) await saveQuotes(db, answered, fresh, cryptoKey);
   return out;
 }
 
