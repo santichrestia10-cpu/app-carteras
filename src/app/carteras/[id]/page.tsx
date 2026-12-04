@@ -1,5 +1,6 @@
 import SegBar from "@/components/SegBar";
 import Link from "next/link";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import TopBar from "@/components/TopBar";
 import SummaryChart from "@/components/SummaryChart";
@@ -28,7 +29,6 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
   const val = v.valuation;
   const base = `/carteras/${id}`;
   const empty = !v.lastSnapshot && !v.transactions.length;
-  const { points } = empty ? { points: [] } : await evolution(v, 3);
 
   // Sumas por tipo de movimiento (efecto en el efectivo).
   const sum = (...types: TxType[]) => v.transactions.filter((t) => types.includes(t.type)).reduce((s, t) => s + (t.amount ?? 0), 0);
@@ -77,7 +77,10 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
               </span>
             )}
             <span className="xs muted">{v.hasLivePrices ? "Precios en vivo (pueden tener demora)" : "Precios del último documento"}</span>
-            <SummaryChart points={points} currency={cur} benchmark={v.benchmark.symbol} evolutionHref={`${base}/evolucion`} />
+            {/* El gráfico necesita el historial de precios (lo más lento): llega después, sin frenar el resto. */}
+            <Suspense fallback={<div className="sk" style={{ height: 330 }} aria-label="Cargando el gráfico" />}>
+              <ChartSection v={v} evolutionHref={`${base}/evolucion`} />
+            </Suspense>
           </section>
 
           {/* Billeteras y bancos: lo que entró y salió de la cuenta cada mes */}
@@ -254,4 +257,9 @@ function SheetLinks({ links }: { links: [string, string][] }) {
       {links.map(([href, label]) => <Link key={href} href={href} className="btn block">{label}</Link>)}
     </div>
   );
+}
+
+async function ChartSection({ v, evolutionHref }: { v: NonNullable<Awaited<ReturnType<typeof loadPortfolio>>>; evolutionHref: string }) {
+  const { points } = await evolution(v, 3);
+  return <SummaryChart points={points} currency={v.portfolio.base_currency} benchmark={v.benchmark.symbol} evolutionHref={evolutionHref} />;
 }

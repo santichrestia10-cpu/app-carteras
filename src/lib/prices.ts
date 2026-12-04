@@ -8,6 +8,7 @@ import "server-only";
  * Si no hay ninguno configurado, se usan los precios de los documentos.
  */
 import type { Quote } from "./portfolio";
+import { unstable_cache } from "next/cache";
 import { createServiceClient } from "./supabase/server";
 
 const FRESH_MINUTES = 15;
@@ -123,6 +124,36 @@ export async function getCloses(symbol: string, dates: string[]): Promise<Record
 
 export type Series = { date: string; close: number }[];
 
+type Db = NonNullable<ReturnType<typeof createServiceClient>>;
+/**
+ * Cierres guardados de varios símbolos: una consulta por símbolo, todas en paralelo (la API
+ * devuelve hasta 1000 filas por vez; antes se paginaba todo junto, una página tras otra).
+ */
+async function readHistory(db: Db, symbols: string[], start: string, to: string): Promise<Record<string, Series>> {
+  const out: Record<string, Series> = {};
+  await Promise.all(symbols.map(async (sym) => {
+    const rows: Series = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data } = await db.from("price_history").select("date, close").eq("symbol", sym).gte("date", start).lte("date", to).order("date").range(offset, offset + 999);
+      (data ?? []).forEach((r) => rows.push({ date: r.date, close: Number(r.close) }));
+      if (!data || data.length < 1000) break;
+    }
+    out[sym] = rows;
+  }));
+  return out;
+}
+
+/**
+ * Historial de Twelve Data, guardado 12 horas en la caché de Next: un símbolo que el proveedor
+ * no tiene (bonos, fondos) ya no se vuelve a pedir en cada visita. El límite por minuto (429)
+ * tira error, y los errores no se guardan.
+ */
+const twelveSeries = unstable_cache(async (sym: string, start: string, to: string): Promise<Series> => {
+  const d = (await fetchJson(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=1day&start_date=${start}&end_date=${to}&outputsize=5000&apikey=${process.env.TWELVEDATA_API_KEY}`)) as { values?: { datetime: string; close: string }[]; code?: number; status?: string };
+  if (d.code === 429) throw new Error("límite de Twelve Data");
+  return (d.values ?? []).map((v) => ({ date: v.datetime.slice(0, 10), close: Number(v.close) })).filter((v) => v.close > 0).sort((a, b) => a.date.localeCompare(b.date));
+}, ["twelve-series"], { revalidate: 43_200 });
+
 /**
  * Cierres diarios de varios símbolos entre dos fechas, de una sola consulta a
  * la caché. Lo que falta se pide a Twelve Data, como máximo `budget` símbolos
@@ -134,28 +165,20 @@ export async function getSeries(symbols: string[], from: string, to: string, bud
   const db = createServiceClient();
   const start = new Date(Date.parse(from) - 10 * 86400_000).toISOString().slice(0, 10);
   const series: Record<string, Series> = Object.fromEntries(unique.map((s) => [s, []]));
-  if (db && unique.length) {
-    // Paginado: la API devuelve hasta 1000 filas por consulta.
-    for (let offset = 0; ; offset += 1000) {
-      const { data } = await db.from("price_history").select("symbol, date, close").in("symbol", unique).gte("date", start).lte("date", to).order("date").range(offset, offset + 999);
-      (data ?? []).forEach((r) => series[r.symbol]?.push({ date: r.date, close: Number(r.close) }));
-      if (!data || data.length < 1000) break;
-    }
-  }
+  if (db && unique.length) Object.assign(series, await readHistory(db, unique, start, to));
   const DAY = 86400_000;
   const covered = (s: Series) => s.length > 0 && Date.parse(s[0].date) <= Date.parse(from) + 7 * DAY && Date.parse(s[s.length - 1].date) >= Date.parse(to) - 7 * DAY;
   const missing: string[] = [];
   const key = process.env.TWELVEDATA_API_KEY;
-  let left = key ? budget : 0;
-  for (const sym of unique) {
-    if (covered(series[sym])) continue;
-    if (left <= 0) { missing.push(sym); continue; }
-    left--;
+  const todo = unique.filter((sym) => !covered(series[sym]));
+  const now = key ? todo.slice(0, budget) : [];
+  missing.push(...todo.slice(now.length));
+  // En paralelo (antes, uno tras otro: cada símbolo sumaba hasta un segundo de espera).
+  await Promise.all(now.map(async (sym) => {
     try {
-      const d = (await fetchJson(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=1day&start_date=${start}&end_date=${to}&outputsize=5000&apikey=${key}`)) as { values?: { datetime: string; close: string }[]; code?: number };
-      if (d.code === 429) { left = 0; missing.push(sym); continue; }
-      const rows = (d.values ?? []).map((v) => ({ date: v.datetime.slice(0, 10), close: Number(v.close) })).filter((v) => v.close > 0).sort((a, b) => a.date.localeCompare(b.date));
-      if (rows.length) {
+      const rows = await twelveSeries(sym, start, to);
+      // Lo que ya estaba en la base no se vuelve a grabar.
+      if (rows.length > series[sym].length) {
         series[sym] = rows;
         if (db) await db.from("price_history").upsert(rows.map((r) => ({ symbol: sym, ...r })));
       }
@@ -163,7 +186,7 @@ export async function getSeries(symbols: string[], from: string, to: string, bud
     } catch {
       missing.push(sym);
     }
-  }
+  }));
   return { series, missing };
 }
 
@@ -270,6 +293,29 @@ export async function getCryptoQuotes(symbols: string[]): Promise<Record<string,
   return out;
 }
 
+/** Velas diarias de Binance (contra USDT), guardadas 6 horas en la caché de Next. */
+const binanceKlines = unstable_cache(async (sym: string, start: string, to: string): Promise<Series> => {
+  const DAY = 86400_000;
+  const rows: Series = [];
+  let t = Date.parse(start);
+  const end = Date.parse(to) + DAY;
+  while (t < end) {
+    let k: [number, string, string, string, string][];
+    try {
+      k = (await fetchJson(`${BINANCE_DATA}/klines?symbol=${encodeURIComponent(sym)}USDT&interval=1d&startTime=${t}&endTime=${end}&limit=1000`)) as typeof k;
+    } catch (e) {
+      // Par inexistente (400): no hay serie. Otro error: no se guarda y se reintenta.
+      if (/HTTP 400/.test(String(e))) break;
+      throw e;
+    }
+    if (!Array.isArray(k) || !k.length) break;
+    k.forEach((c) => rows.push({ date: new Date(c[0]).toISOString().slice(0, 10), close: Number(c[4]) }));
+    t = k.at(-1)![0] + DAY;
+    if (k.length < 1000) break;
+  }
+  return rows;
+}, ["binance-klines"], { revalidate: 21_600 });
+
 /** Cierres diarios de criptos (velas de Binance contra USDT), con caché en price_history. */
 export async function getCryptoSeries(symbols: string[], from: string, to: string): Promise<Record<string, Series>> {
   const unique = [...new Set(symbols.filter((s) => /^[A-Z0-9]{1,15}$/.test(s)))];
@@ -279,25 +325,14 @@ export async function getCryptoSeries(symbols: string[], from: string, to: strin
   const DAY = 86400_000;
   const start = new Date(Date.parse(from) - 10 * DAY).toISOString().slice(0, 10);
   if (db) {
-    for (let offset = 0; ; offset += 1000) {
-      const { data } = await db.from("price_history").select("symbol, date, close").in("symbol", unique.map(cryptoKey)).gte("date", start).lte("date", to).order("date").range(offset, offset + 999);
-      (data ?? []).forEach((r) => series[r.symbol.slice(2)]?.push({ date: r.date, close: Number(r.close) }));
-      if (!data || data.length < 1000) break;
-    }
+    const stored = await readHistory(db, unique.map(cryptoKey), start, to);
+    for (const sym of unique) series[sym] = stored[cryptoKey(sym)];
   }
   const covered = (s: Series) => s.length > 0 && Date.parse(s[0].date) <= Date.parse(from) + 7 * DAY && Date.parse(s.at(-1)!.date) >= Date.parse(to) - 3 * DAY;
   await Promise.allSettled(unique.filter((s) => !covered(series[s])).slice(0, 40).map(async (sym) => {
-    const rows: Series = [];
-    let t = Date.parse(start);
-    const end = Date.parse(to) + DAY;
-    while (t < end) {
-      const k = (await fetchJson(`${BINANCE_DATA}/klines?symbol=${encodeURIComponent(sym)}USDT&interval=1d&startTime=${t}&endTime=${end}&limit=1000`)) as [number, string, string, string, string][];
-      if (!Array.isArray(k) || !k.length) break;
-      k.forEach((c) => rows.push({ date: new Date(c[0]).toISOString().slice(0, 10), close: Number(c[4]) }));
-      t = k.at(-1)![0] + DAY;
-      if (k.length < 1000) break;
-    }
-    if (!rows.length) return;
+    const rows = await binanceKlines(sym, start, to);
+    // Monedas que empezaron a cotizar después (airdrops): la serie ya está completa en la base.
+    if (rows.length <= series[sym].length) return;
     series[sym] = rows;
     if (db) await db.from("price_history").upsert(rows.map((r) => ({ symbol: cryptoKey(sym), ...r })));
   }));
