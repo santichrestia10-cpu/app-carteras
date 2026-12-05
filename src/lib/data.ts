@@ -4,8 +4,8 @@ import "server-only";
  * Todo con el cliente del usuario: la seguridad por fila filtra lo ajeno.
  */
 import type { AssetType, Holding, Transaction, TxType } from "./model";
-import { benchmarkValue, buildState, netContributions, value, type Valuation } from "./portfolio";
-import { getArQuotes, getCloses, getCryptoQuotes, getQuotes, isCryptoPosition } from "./prices";
+import { benchmarkValue, buildState, netContributions, value, withCashFx, type Valuation } from "./portfolio";
+import { getArQuotes, getCloses, getCryptoQuotes, getMepChange, getQuotes, isCryptoPosition } from "./prices";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { isLocalListing, normCurrency } from "./fx";
@@ -110,15 +110,20 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean; cli
   const arPositions = portfolio.base_currency === "USD"
     ? state.positions.filter((p) => p.assetType !== "cash" && normCurrency(p.currency) === "ARS")
     : [];
-  const [quotes, closes, arQuotes, cryptoQuotes] = await Promise.all([
+  // Pesos en la cuenta (en dólares, al MEP del documento): su valor en dólares cambia con el MEP.
+  const arsCash = portfolio.base_currency === "USD"
+    ? holdings.filter((h) => h.assetType === "cash" && normCurrency(h.currency) === "ARS").reduce((s, h) => s + (h.marketValue ?? 0), 0)
+    : 0;
+  const [quotes, closes, arQuotes, cryptoQuotes, mepPct] = await Promise.all([
     getQuotes(wantBench ? [...symbols, portfolio.benchmark] : symbols),
     wantBench ? getCloses(portfolio.benchmark, flows.map((t) => t.date)) : Promise.resolve({} as Record<string, number>),
     getArQuotes(arPositions),
     getCryptoQuotes(crypto),
+    arsCash ? getMepChange() : Promise.resolve(null),
   ]);
   // Sin la cotización de una cripto se usa el precio del documento, nunca el de un homónimo en la bolsa.
   const stockQuotes = Object.fromEntries(Object.entries(quotes).filter(([s]) => !crypto.includes(s)));
-  const valuation = value(state, { ...stockQuotes, ...arQuotes, ...cryptoQuotes });
+  const valuation = withCashFx(value(state, { ...stockQuotes, ...arQuotes, ...cryptoQuotes }), arsCash, mepPct);
   const net = contributions ? valuation.total - contributions : null;
   const bench = wantBench ? benchmarkValue(flows, (d) => closes[d] ?? null, quotes[portfolio.benchmark]?.price ?? null) : null;
 

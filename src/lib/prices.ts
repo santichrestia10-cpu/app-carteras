@@ -239,14 +239,39 @@ export async function currentMep(): Promise<number | null> {
 }
 
 /**
+ * Dólar MEP como lo calculan los brokers: AL30 en pesos sobre AL30D en dólares (los dos cada
+ * 100 de valor nominal), con su variación del día. Si falta alguno, el MEP de dolarapi sin
+ * variación.
+ */
+async function mepFrom(prices: Map<string, { price: number; changePct: number | null }>): Promise<{ mep: number | null; changePct: number | null }> {
+  const ars = prices.get("AL30"), usd = prices.get("AL30D");
+  if (ars && usd && usd.price > 0) {
+    const mep = ars.price / usd.price;
+    // Un cociente fuera de rango es un dato raro: mejor el MEP de dolarapi.
+    if (mep > 50 && mep < 1e6) {
+      return { mep, changePct: ars.changePct != null && usd.changePct != null ? (1 + ars.changePct) / (1 + usd.changePct) - 1 : null };
+    }
+  }
+  return { mep: await currentMep(), changePct: null };
+}
+
+/** Variación del dólar MEP en el día (por ejemplo +0,002 = el dólar subió 0,2 %). */
+export async function getMepChange(): Promise<number | null> {
+  return (await mepFrom(await arPrices())).changePct;
+}
+
+/**
  * Cotizaciones en vivo de lo que cotiza en pesos en BYMA (CEDEARs, acciones,
  * bonos, letras, ON), pasadas a dólares al MEP. Los bonos cotizan cada 100 de
  * valor nominal: la escala se elige comparando con el precio del documento, y
  * si no se parece (otro instrumento con el mismo ticker) no se usa.
+ * La variación del día es en dólares: la del precio en pesos y la del MEP juntas,
+ * como la muestran los brokers.
  */
 export async function getArQuotes(positions: { symbol: string; lastKnownPrice: number | null }[]): Promise<Record<string, Quote>> {
   if (!positions.length) return {};
-  const [prices, mep] = await Promise.all([arPrices(), currentMep()]);
+  const prices = await arPrices();
+  const { mep, changePct: mepPct } = await mepFrom(prices);
   if (!mep) return {};
   const out: Record<string, Quote> = {};
   for (const p of positions) {
@@ -258,9 +283,15 @@ export async function getArQuotes(positions: { symbol: string; lastKnownPrice: n
       if (best / p.lastKnownPrice < 0.5 || best / p.lastKnownPrice > 2) continue;
       usd = best;
     }
-    out[p.symbol] = { price: usd, changePct: q.changePct, asOf: new Date().toISOString() };
+    out[p.symbol] = { price: usd, changePct: usdChange(q.changePct, mepPct), asOf: new Date().toISOString() };
   }
   return out;
+}
+
+/** Variación en dólares de algo que cotiza en pesos. */
+export function usdChange(arsPct: number | null, mepPct: number | null): number | null {
+  if (arsPct == null) return null;
+  return mepPct == null ? arsPct : (1 + arsPct) / (1 + mepPct) - 1;
 }
 
 // ---------- Criptomonedas ----------

@@ -156,6 +156,18 @@ export function value(state: PortfolioState, quotes: Record<string, Quote | unde
   return { positions: rows, cash: state.cash, invested, total, cost, unrealized, unrealizedPct: costWith ? unrealized / costWith : null, realized: state.realized, byAssetType, dayChange, dayChangePct };
 }
 
+/**
+ * Suma a la variación del día el efecto del dólar MEP sobre los pesos en la cuenta: si el MEP
+ * sube, los mismos pesos valen menos dólares (y al revés). `cashUsd` son esos pesos en dólares.
+ */
+export function withCashFx(v: Valuation, cashUsd: number, mepPct: number | null): Valuation {
+  if (!cashUsd || mepPct == null || mepPct <= -1) return v;
+  const before = cashUsd * (1 + mepPct); // lo que valían ayer, al MEP de ayer
+  const fx = cashUsd - before;
+  const dayChange = (v.dayChange ?? 0) + fx;
+  return { ...v, dayChange, dayChangePct: v.total - dayChange ? dayChange / (v.total - dayChange) : null };
+}
+
 /** Aportes netos: lo que entró menos lo que salió de la cuenta. */
 export function netContributions(transactions: Transaction[], upTo?: string): number {
   return transactions
