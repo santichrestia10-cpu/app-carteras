@@ -176,3 +176,18 @@ describe("venta sin compra en el historial", () => {
     expect(closed[0]).toMatchObject({ symbol: "NVDA", start: "2025-01-15", cost: 500, result: 400, costUnknown: false, quantity: 10 });
   });
 });
+
+describe("varias ventas seguidas sin cantidades", () => {
+  it("la posición se cierra en la última venta, no en la primera", () => {
+    const transactions = [
+      tx("2026-02-06", "buy", "SLV", { amount: -986 }),
+      tx("2026-05-12", "sell", "SLV", { amount: 657 }),
+      tx("2026-08-11", "sell", "SLV", { amount: 333 }),
+    ];
+    const snapshots = [{ asOf: "2026-05-31", holdings: [] }, { asOf: "2026-08-31", holdings: [] }];
+    const { closed } = closedPositions({ transactions, snapshots, openSymbols: new Set() });
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatchObject({ start: "2026-02-06", end: "2026-08-11", cost: 986, proceeds: 990, result: 4, inferred: true });
+    expect(closed[0].sales).toHaveLength(2);
+  });
+});

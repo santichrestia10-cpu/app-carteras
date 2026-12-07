@@ -18,7 +18,9 @@ describe("clasificación fiscal", () => {
     expect(classify("AAPL", "stock", "USD", { baseCurrency: "USD", platform: "Pershing" })).toBe("foreign_stock");
     expect(classify("VOO", "etf", "USD", { baseCurrency: "USD", platform: "Interactive Brokers" })).toBe("foreign_stock");
     expect(classify("BTC", "other", "USD", { baseCurrency: "USD", platform: "Binance" })).toBe("crypto");
-    expect(classify("XYZ", "other", "USD", { baseCurrency: "USD", platform: "Pershing" })).toBe("other");
+    expect(classify("XYZ", "other", "USD", { baseCurrency: "USD", platform: "Pershing" })).toBe("foreign_stock");
+    expect(classify("WMT", "other", "ARS", ctx)).toBe("cedear");
+    expect(classify("MERCADO FONDO", "other", "ARS", ctx)).toBe("other");
   });
 });
 

@@ -272,6 +272,9 @@ export function closedPositions(input: ClosedInput): ClosedResult {
         continue;
       }
       const nextSnap = snaps.find((s) => s.asOf >= t.date && (!laterBuy || s.asOf < laterBuy));
+      // Si vienen más ventas antes de la próxima compra, la posición siguió (aunque un corte no la liste): se cierra en la última.
+      const moreSales = txs.slice(i + 1).some((x) => (x.type === "sell" || x.type === "transfer_out") && (!laterBuy || x.date < laterBuy));
+      if (moreSales) continue;
       if (nextSnap) {
         const still = nextSnap.holdings.some((h) => h.symbol === symbol && h.quantity > EPS);
         if (!still) { finish(t.date, true); continue; }

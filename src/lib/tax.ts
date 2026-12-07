@@ -70,6 +70,9 @@ export function classify(symbol: string, assetType: AssetType, currency: string 
   }
   if (local && AR_BOND.test(s)) return "ar_bond";
   if (local && AR_STOCK.has(s)) return "ar_stock";
+  // Sin tipo conocido pero cotiza en el país con un ticker de EE.UU.: casi seguro un CEDEAR.
+  if (local && /^[A-Z]{1,5}$/.test(s)) return "cedear";
+  if (!local && /^[A-Z]{1,5}$/.test(s) && ctx.platform) return "foreign_stock";
   return "other";
 }
 
