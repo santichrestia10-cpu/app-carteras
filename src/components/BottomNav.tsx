@@ -11,7 +11,7 @@ export default function BottomNav({ id }: { id: string }) {
     { href: base, label: "Resumen", icon: <Grid /> },
     { href: `${base}/posiciones`, label: "Posiciones", icon: <ListIcon /> },
     // En el celular se llega desde Posiciones (la barra de abajo tiene lugar para cinco).
-    { href: `${base}/cerradas`, label: "Ya vendido", icon: <Check />, deskOnly: true },
+    { href: `${base}/cerradas`, label: "Mis ganancias", icon: <Check />, deskOnly: true },
     { href: `${base}/evolucion`, label: "Evolución", icon: <Trend /> },
     { href: `${base}/movimientos`, label: "Movimientos", icon: <Swap /> },
     { href: `${base}/alertas`, label: "Alertas", icon: <Bell /> },
