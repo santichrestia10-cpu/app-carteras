@@ -179,8 +179,8 @@ export async function readFile(db: SupabaseClient, userId: string, portfolioId: 
     if (e instanceof PendingRead) return { pending: true, done: e.done, total: e.total, path: storagePath };
     throw e;
   }
-  // Terminó: las partes guardadas ya no hacen falta.
-  void db.from("read_parts").delete().eq("owner", userId).eq("key", partKey);
+  // Terminó: las partes guardadas ya no hacen falta (la consulta recién se ejecuta al esperarla).
+  await db.from("read_parts").delete().eq("owner", userId).eq("key", partKey);
   const { data: row, error } = await db.from("documents").insert({
     portfolio_id: portfolioId, file_name: ref.name.slice(0, 250), storage_path: storagePath, mime: ref.type ?? null, kind: parsed.kind, method: parsed.method,
     status: parsed.kind === "unknown" ? "failed" : "parsed", warnings: parsed.warnings, hash, parsed, parser_version: PARSER_VERSION, size_bytes: buffer.byteLength,
