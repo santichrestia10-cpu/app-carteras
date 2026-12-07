@@ -38,7 +38,7 @@ export default function TaxCard({ portfolioId, sales, year, initialProfile, curr
       <div className="row" style={{ alignItems: "flex-start", gap: 16 }}>
         <div className="stack-sm" style={{ gap: 2 }}>
           <h2 className="h2" style={{ margin: 0 }}>Impuestos estimados {year}</h2>
-          <span className="xs muted">Ganancias (renta financiera) sobre lo vendido en el año. Estimación para conversar con tu contador, no una liquidación.</span>
+          <span className="xs muted">Cuánto podrías pagar de Impuesto a las Ganancias por lo que vendiste en el año. Es una estimación para charlar con tu contador, no una liquidación.</span>
         </div>
       </div>
       <div className="stack-sm">

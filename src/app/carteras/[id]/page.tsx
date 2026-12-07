@@ -120,7 +120,7 @@ export default async function Resumen({ params }: { params: Promise<{ id: string
               <KV k="Dividendos e intereses cobrados" v={moneySigned(income, cur)} cls={tone(income)} />
               <KV k="Impuestos y comisiones" v={moneySigned(costs, cur)} cls={tone(costs)} />
               {resultRest != null && <KV k="Ventas realizadas, devoluciones de capital y otros" v={moneySigned(resultRest, cur)} cls={tone(resultRest)} />}
-              <SheetLinks links={[[`${base}/cerradas`, "Ver posiciones cerradas"], [`${base}/movimientos?grupo=cash`, "Ver aportes y retiros"], [`${base}/movimientos?grupo=income`, "Ver dividendos e intereses"]]} />
+              <SheetLinks links={[[`${base}/cerradas`, "Ver lo que ya vendiste"], [`${base}/movimientos?grupo=cash`, "Ver aportes y retiros"], [`${base}/movimientos?grupo=income`, "Ver dividendos e intereses"]]} />
             </Sheet>
 
             <Sheet title="P&L no realizado" card={<Kpi label="P&L no realizado" value={moneySigned(val.unrealized, cur)} sub={val.unrealizedPct != null ? `${pct(val.unrealizedPct)} sobre costo` : "Sin costos"} toneValue={val.unrealized} />}>

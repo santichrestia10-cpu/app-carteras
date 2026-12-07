@@ -4,7 +4,7 @@ import ClosedList from "@/components/ClosedList";
 import { loadClosed, loadPortfolio } from "@/lib/data";
 import { classify, salesForTax, type LossCandidate } from "@/lib/tax";
 
-export const metadata = { title: "Posiciones cerradas" };
+export const metadata = { title: "Lo que ya vendiste" };
 
 export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ver?: string }> }) {
   const { id } = await params;
@@ -23,7 +23,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     .map((p) => ({ symbol: p.symbol, pnl: p.pnl!, cls: classify(p.symbol, p.assetType, p.currency ?? null, ctx) }));
   return (
     <main className="page wide with-nav">
-      <TopBar title="Posiciones cerradas" subtitle={`${v.portfolio.name} · ${closed.length} ${closed.length === 1 ? "cerrada" : "cerradas"}`} back={`/carteras/${id}/posiciones`} />
+      <TopBar title="Lo que ya vendiste" subtitle={`${v.portfolio.name} · cuánto ganaste o perdiste con cada activo`} back={`/carteras/${id}/posiciones`} />
       <ClosedList closed={closed} openRealized={openRealized} currency={v.portfolio.base_currency} benchmark={v.benchmark.symbol} portfolioId={id} initialOpen={ver ?? null}
         taxSales={taxSales} taxProfile={profile} incomeByYear={incomeByYear} candidates={candidates} />
     </main>
