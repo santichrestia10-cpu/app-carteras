@@ -8,6 +8,7 @@ import "server-only";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mergeDocuments, parseDocument, PARSER_VERSION } from "./import/pipeline";
+import { PendingRead, type AiResult, type PartStore } from "./import/ai";
 import { matchesPortfolio, splitByAccount } from "./import/accounts";
 import { txKey } from "./keys";
 import { CanonicalImportSchema, HistoryPointSchema, type CanonicalImport, type DocumentKind, type HistoryPoint, type ParsedDocument, type Transaction } from "./model";
@@ -119,6 +120,8 @@ export interface FileRef {
   buffer?: ArrayBuffer;
   /** Leerlo de nuevo aunque ya haya una lectura guardada. */
   force?: boolean;
+  /** Hasta cuándo (Date.now()) puede empezar partes nuevas una lectura por etapas. */
+  deadline?: number;
 }
 
 /**
@@ -127,7 +130,9 @@ export interface FileRef {
  *  - no llegó el contenido todavía: responde dónde subirlo;
  *  - llegó (directo o por el almacenamiento): lo lee, lo guarda y devuelve el resumen.
  */
-export async function readFile(db: SupabaseClient, userId: string, portfolioId: string, ref: FileRef): Promise<DocSummary | { need: true; uploadPath: string }> {
+export type ReadPending = { pending: true; done: number; total: number; path: string | null };
+
+export async function readFile(db: SupabaseClient, userId: string, portfolioId: string, ref: FileRef): Promise<DocSummary | { need: true; uploadPath: string } | ReadPending> {
   if (!ref.force && ref.hash && /^[a-f0-9]{64}$/.test(ref.hash)) {
     const hit = await findCached(db, portfolioId, ref.hash);
     if (hit) return fromCache(hit, ref.name);
@@ -150,13 +155,32 @@ export async function readFile(db: SupabaseClient, userId: string, portfolioId: 
     const hit = await findCached(db, portfolioId, hash);
     if (hit) return fromCache(hit, ref.name);
   }
-  const parsed = await parseDocument({ name: ref.name, type: ref.type, buffer });
   if (!storagePath) {
-    // Llegó directo: se guarda el original (si falla, la lectura sigue igual).
+    // Llegó directo: se guarda el original antes de leer, así una lectura por etapas puede seguir después.
     const path = `${prefix}${crypto.randomUUID().slice(0, 13)}-${safeName(ref.name)}`;
     const up = await db.storage.from("documents").upload(path, buffer, { contentType: ref.type || "application/octet-stream" });
     if (!up.error) storagePath = path;
   }
+  // Documentos largos: cada parte leída se guarda; si no alcanza el tiempo, se sigue en el próximo pedido.
+  const partKey = `${hash}|${PARSER_VERSION}`;
+  const store: PartStore = {
+    async get(total) {
+      const { data } = await db.from("read_parts").select("idx, result").eq("owner", userId).eq("key", partKey).eq("total", total);
+      return new Map((data ?? []).map((r) => [r.idx as number, r.result as AiResult]));
+    },
+    async set(idx, total, result) {
+      await db.from("read_parts").upsert({ owner: userId, key: partKey, idx, total, result });
+    },
+  };
+  let parsed: ParsedDocument;
+  try {
+    parsed = await parseDocument({ name: ref.name, type: ref.type, buffer }, { store, deadline: ref.deadline });
+  } catch (e) {
+    if (e instanceof PendingRead) return { pending: true, done: e.done, total: e.total, path: storagePath };
+    throw e;
+  }
+  // Terminó: las partes guardadas ya no hacen falta.
+  void db.from("read_parts").delete().eq("owner", userId).eq("key", partKey);
   const { data: row, error } = await db.from("documents").insert({
     portfolio_id: portfolioId, file_name: ref.name.slice(0, 250), storage_path: storagePath, mime: ref.type ?? null, kind: parsed.kind, method: parsed.method,
     status: parsed.kind === "unknown" ? "failed" : "parsed", warnings: parsed.warnings, hash, parsed, parser_version: PARSER_VERSION, size_bytes: buffer.byteLength,

@@ -22,7 +22,8 @@ type Analysis = {
   notes?: string[];
 };
 type Status = "preparing" | "uploading" | "reading" | "done" | "error";
-type Item = { key: string; original: File; name: string; ai: boolean; status: Status; startedAt: number; doc?: DocSummary; error?: string };
+type Item = { key: string; original: File; name: string; ai: boolean; status: Status; startedAt: number; doc?: DocSummary; error?: string; progress?: { done: number; total: number } };
+type Pending = { pending: true; done: number; total: number; path: string | null };
 
 const MAX_FILES = 20;
 /** Hasta cuántos movimientos sin tenencias se muestran como "órdenes sueltas" (la captura de una compra o venta). */
@@ -79,7 +80,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
       const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
       // 1) ¿Ya se leyó este mismo archivo? Si sí, vuelve al instante.
-      let out = await api<DocSummary | { need: true; uploadPath: string }>(`${base}/archivo`, json(meta));
+      let out = await api<DocSummary | { need: true; uploadPath: string } | Pending>(`${base}/archivo`, json(meta));
       if ("need" in out) {
         if (!alive.current.has(key)) return;
         // 2) Se sube al almacenamiento privado y el servidor lo lee desde ahí.
@@ -89,21 +90,37 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
         if (!alive.current.has(key)) return;
         patch(key, { status: "reading", startedAt: Date.now() });
         if (!up.error) {
-          out = await api<DocSummary>(`${base}/archivo`, json({ ...meta, path: out.uploadPath }));
+          out = await api<DocSummary | Pending>(`${base}/archivo`, json({ ...meta, path: out.uploadPath }));
         } else if (file.size <= DIRECT_LIMIT) {
           // Plan B: el archivo viaja en el mismo pedido.
           const fd = new FormData();
           fd.set("file", file, original.name);
           if (hash) fd.set("hash", hash);
           if (force) fd.set("force", "1");
-          out = await api<DocSummary>(`${base}/archivo`, { method: "POST", body: fd });
+          out = await api<DocSummary | Pending>(`${base}/archivo`, { method: "POST", body: fd });
         } else {
           throw new ApiError("No se pudo subir el archivo. Revisá la conexión y tocá Reintentar.", 0);
         }
       }
+      // 3) Documento largo: se lee por etapas; cada pedido sigue desde la última parte guardada.
+      let rounds = 0;
+      while ("pending" in (out as Pending) && (out as Pending).pending) {
+        if (!alive.current.has(key)) return;
+        const p = out as Pending;
+        patch(key, { status: "reading", progress: { done: p.done, total: p.total } });
+        if (++rounds > 30) throw new ApiError("La lectura por etapas no terminó. Tocá Reintentar para seguir desde donde quedó.", 0);
+        if (p.path) {
+          out = await api<DocSummary | Pending>(`${base}/archivo`, json({ ...meta, path: p.path }));
+        } else {
+          const fd = new FormData();
+          fd.set("file", file, original.name);
+          if (hash) fd.set("hash", hash);
+          out = await api<DocSummary | Pending>(`${base}/archivo`, { method: "POST", body: fd });
+        }
+      }
       if (!alive.current.has(key)) return;
       const doc = out as DocSummary;
-      patch(key, doc.failed || doc.kind === "unknown" ? { status: "error", doc, error: doc.failed ?? doc.warnings[0] ?? "No se pudo reconocer el contenido." } : { status: "done", doc });
+      patch(key, doc.failed || doc.kind === "unknown" ? { status: "error", doc, error: doc.failed ?? doc.warnings[0] ?? "No se pudo reconocer el contenido." } : { status: "done", doc, progress: undefined });
     } catch (e) {
       if (!alive.current.has(key)) return;
       if (e instanceof ApiError && e.session) setSessionLost(true);
@@ -281,6 +298,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
                   {working && (
                     <span className="xs muted">
                       {i.status === "preparing" ? "Preparando…" : i.status === "uploading" ? "Subiendo…"
+                        : i.progress ? `Documento largo: leyendo por etapas, ${i.progress.done} de ${i.progress.total} partes listas… ${secs(i)} s`
                         : i.ai ? `Leyendo con IA… ${secs(i)} s${secs(i) > 8 ? " (puede tardar hasta un minuto)" : ""}` : `Leyendo… ${secs(i) > 3 ? `${secs(i)} s` : ""}`}
                     </span>
                   )}

@@ -117,6 +117,23 @@ export interface AiResult { kind: DocumentKind; data: CanonicalImport; warnings:
 /** Error de lectura con un mensaje pensado para mostrarle al usuario. */
 export class ReadError extends Error {}
 
+/** La lectura por etapas no terminó en este pedido: ya hay `done` de `total` partes leídas y guardadas. */
+export class PendingRead extends Error {
+  constructor(public done: number, public total: number) { super(`Leídas ${done} de ${total} partes`); }
+}
+
+/** Dónde se guarda cada parte leída de un documento largo, para seguir en otro pedido. */
+export interface PartStore {
+  get(total: number): Promise<Map<number, AiResult>>;
+  set(idx: number, total: number, result: AiResult): Promise<void>;
+}
+
+export interface ReadOpts {
+  store?: PartStore;
+  /** Momento (Date.now()) hasta el que se pueden empezar partes nuevas en este pedido. */
+  deadline?: number;
+}
+
 export function aiAvailable(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY);
 }
@@ -173,19 +190,45 @@ export function chunkText(text: string, maxChars: number, header = 0): string[] 
 
 const CHUNK = 6500;
 
-export async function extractWithAi(input: AiInput): Promise<AiResult> {
+const MAX_CHUNKS = 160;
+
+export async function extractWithAi(input: AiInput, opts: ReadOpts = {}): Promise<AiResult> {
   if (!aiAvailable()) throw new ReadError("La lectura con IA no está configurada: subí el archivo en Excel o CSV.");
   const chunks = input.chunks ?? (input.text && input.text.length > CHUNK * 1.6 ? chunkText(input.text, CHUNK) : null);
   try {
     if (chunks && chunks.length > 1) {
-      if (chunks.length > 40) throw new ReadError("El documento es demasiado largo para leerlo de una vez. Subilo por partes (por ejemplo, por año).");
-      const parts = await mapLimit(chunks, 5, (text, i) => readOne({ fileName: `${input.fileName} (parte ${i + 1} de ${chunks.length})`, text }, true));
-      return combineParts(parts);
+      if (chunks.length > MAX_CHUNKS) throw new ReadError("El documento es demasiado largo para leerlo de una vez. Subilo por partes (por ejemplo, por año).");
+      return await readInStages(input.fileName, chunks, opts);
     }
     return await readOne(chunks ? { fileName: input.fileName, text: chunks[0] } : input, true);
   } catch (e) {
-    throw e instanceof ReadError ? e : new ReadError(aiErrorMessage(e));
+    throw e instanceof ReadError || e instanceof PendingRead ? e : new ReadError(aiErrorMessage(e));
   }
+}
+
+/**
+ * Documento largo: se lee por etapas. Cada parte leída se guarda enseguida; si el pedido se
+ * queda sin tiempo, se avisa cuántas van (PendingRead) y el siguiente pedido sigue desde ahí.
+ */
+async function readInStages(fileName: string, chunks: string[], opts: ReadOpts): Promise<AiResult> {
+  const total = chunks.length;
+  const done = (await opts.store?.get(total)) ?? new Map<number, AiResult>();
+  const missing = chunks.map((_, i) => i).filter((i) => !done.has(i));
+  let stopped = false;
+  const work = mapLimit(missing, 5, async (i) => {
+    if (stopped || (opts.deadline && Date.now() > opts.deadline)) { stopped = true; return; }
+    const r = await readOne({ fileName: `${fileName} (parte ${i + 1} de ${total})`, text: chunks[i] }, true, { timeout: 45_000, maxRetries: 1 });
+    done.set(i, r);
+    await opts.store?.set(i, total, r);
+  });
+  // Corte duro: si una parte se cuelga, se responde igual con lo que hay y se sigue en el próximo pedido.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const hardStop = opts.deadline ? new Promise<"stop">((r) => { timer = setTimeout(() => r("stop"), Math.max(1000, opts.deadline! + 30_000 - Date.now())); }) : null;
+  const outcome = await (hardStop ? Promise.race([work.then(() => "ok" as const), hardStop]) : work.then(() => "ok" as const));
+  clearTimeout(timer);
+  if (outcome === "stop") stopped = true;
+  if (done.size < total) throw new PendingRead(done.size, total);
+  return combineParts(chunks.map((_, i) => done.get(i)!));
 }
 
 /** Une las partes leídas de un mismo documento. */
@@ -208,8 +251,8 @@ export function combineParts(parts: AiResult[]): AiResult {
   return { kind, data, warnings: [...new Set(parts.flatMap((p) => p.warnings))] };
 }
 
-async function readOne(input: AiInput, canSplit: boolean): Promise<AiResult> {
-  const client = new Anthropic({ maxRetries: 3, timeout: 100_000 });
+async function readOne(input: AiInput, canSplit: boolean, conn: { timeout: number; maxRetries: number } = { timeout: 100_000, maxRetries: 3 }): Promise<AiResult> {
+  const client = new Anthropic(conn);
   const content: Anthropic.ContentBlockParam[] = [];
   if (input.pdfBase64) content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: input.pdfBase64 } });
   if (input.image) content.push({ type: "image", source: { type: "base64", media_type: input.image.mediaType, data: input.image.base64 } });

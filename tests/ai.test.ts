@@ -81,3 +81,37 @@ describe("lectura con IA (API simulada)", () => {
     expect(d.data.holdings[0].symbol).toBe("GGAL");
   });
 });
+
+describe("lectura por etapas de documentos largos", () => {
+  const longText = () => Array.from({ length: 400 }, (_, i) => `Compra ${String((i % 28) + 1).padStart(2, "0")}/01/2026 TICKER${i} monto ${i}.000,00 detalle largo de la operación número ${i}`).join("\n");
+  const answer = async (req: { messages: { content: { type: string; text?: string }[] }[] }) => {
+    const text = req.messages[0].content.at(-1)!.text!;
+    const syms = [...text.matchAll(/TICKER(\d+)/g)].map((m) => m[1]);
+    return reply(doc(syms.map((s) => tx("2026-01-05", `T${s}`))));
+  };
+  const memory = () => {
+    const saved = new Map<number, unknown>();
+    return {
+      saved,
+      store: { get: async () => new Map(saved) as Map<number, never>, set: async (i: number, _t: number, r: unknown) => { saved.set(i, r); } },
+    };
+  };
+
+  it("sin tiempo para todas las partes, guarda las leídas y avisa cuántas van; el próximo pedido sigue desde ahí", async () => {
+    const { extractWithAi, PendingRead } = await import("../src/lib/import/ai");
+    const m = memory();
+    create.mockImplementation(async (req: Parameters<typeof answer>[0]) => { await new Promise((r) => setTimeout(r, 120)); return answer(req); });
+    // Plazo que vence enseguida: solo arranca la primera tanda (5 en paralelo).
+    const err = await extractWithAi({ fileName: "movs.pdf", text: longText() }, { store: m.store, deadline: Date.now() + 40 }).catch((e) => e);
+    expect(err).toBeInstanceOf(PendingRead);
+    expect(err.done).toBe(5);
+    expect(err.total).toBeGreaterThan(5);
+    expect(m.saved.size).toBe(5);
+    const calls = create.mock.calls.length;
+    // Segundo pedido con tiempo: termina sin volver a leer lo guardado.
+    create.mockImplementation(answer);
+    const r = await extractWithAi({ fileName: "movs.pdf", text: longText() }, { store: m.store, deadline: Date.now() + 60_000 });
+    expect(create.mock.calls.length - calls).toBe(err.total - 5);
+    expect(new Set(r.data.transactions.map((t) => t.symbol)).size).toBe(400);
+  });
+});

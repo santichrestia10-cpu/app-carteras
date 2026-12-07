@@ -6,7 +6,7 @@
 import { AppExportSchema, CanonicalImportSchema, type CanonicalImport, type Holding, type ParsedDocument, type Transaction } from "../model";
 import { txKey } from "../keys";
 export { txKey };
-import { aiAvailable, aiErrorMessage, chunkText, extractWithAi, ReadError } from "./ai";
+import { aiAvailable, aiErrorMessage, chunkText, extractWithAi, PendingRead, ReadError, type ReadOpts } from "./ai";
 import { decodeText, detectFormat, readTabular, sheetsToText, type Sheet } from "./readers";
 import { guessPlatform, parseSheets, quality } from "./tabular";
 export { chunkText };
@@ -51,11 +51,12 @@ function failed(fileName: string, message: string, method: "tabular" | "ai" = "t
  * Lee un archivo y lo deja en el formato canónico. Nunca tira error: si no se
  * puede leer, devuelve el documento como "no reconocido" con el motivo y qué hacer.
  */
-export async function parseDocument(file: UploadedFile): Promise<ParsedDocument> {
+export async function parseDocument(file: UploadedFile, opts: ReadOpts = {}): Promise<ParsedDocument> {
   let doc: ParsedDocument;
   try {
-    doc = await readDocument(file);
+    doc = await readDocument(file, opts);
   } catch (e) {
+    if (e instanceof PendingRead) throw e;
     return failed(file.name, e instanceof ReadError ? e.message : aiErrorMessage(e), "ai");
   }
   // Un reporte anual de billetera puede traer solo el saldo: sirve igual, como punto de partida.
@@ -117,7 +118,7 @@ function sheetChunks(sheets: Sheet[]): string[] {
   }).filter((t) => t.split("\n").length > 1);
 }
 
-async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
+async function readDocument(file: UploadedFile, opts: ReadOpts = {}): Promise<ParsedDocument> {
   if (!file.buffer.byteLength) return failed(file.name, "El archivo está vacío. Volvé a descargarlo de tu broker.");
   const fmt = detectFormat(file.name, file.type, file.buffer);
 
@@ -143,10 +144,11 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     if (!aiAvailable()) return failed(file.name, "No se reconoció la estructura de la planilla. Probá con el reporte de tenencias o movimientos tal como lo descarga tu broker.");
     // La lectura fija no alcanzó (o quedó con dudas): segunda lectura con IA, y se usa la mejor.
     try {
-      const ai = await extractWithAi({ fileName: file.name, chunks: sheetChunks(sheets) });
+      const ai = await extractWithAi({ fileName: file.name, chunks: sheetChunks(sheets) }, opts);
       const aiDoc: ParsedDocument = { fileName: file.name, method: "ai", ...ai, data: { ...ai.data, platform: ai.data.platform ?? platform, fx: res?.data.fx ?? null } };
       return tabular && score >= quality(ai.data) ? tabular : aiDoc;
     } catch (e) {
+      if (e instanceof PendingRead) throw e;
       if (tabular) return { ...tabular, warnings: ["La planilla se leyó con dudas: revisá bien los datos antes de confirmar.", ...tabular.warnings] };
       throw e;
     }
@@ -161,7 +163,7 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     const own = readMercadoPagoReport(text, file.name) ?? readBinanceStatement(text, file.name);
     if (own) return own;
     if (text.trim().length > 300) {
-      const ai = await extractWithAi({ fileName: file.name, text });
+      const ai = await extractWithAi({ fileName: file.name, text }, opts);
       return { fileName: file.name, method: "ai", ...ai };
     }
     if (pdf.pages.length > 90 || file.buffer.byteLength > 25 * 1024 * 1024) return failed(file.name, "El PDF es una imagen escaneada demasiado larga para leerla de una vez. Subilo por partes o descargá el reporte en Excel.", "ai");
@@ -188,7 +190,7 @@ async function readDocument(file: UploadedFile): Promise<ParsedDocument> {
     }
   }
   if (fmt === "json" || fmt === "text") {
-    const ai = await extractWithAi({ fileName: file.name, text: decodeText(file.buffer).slice(0, 400_000) });
+    const ai = await extractWithAi({ fileName: file.name, text: decodeText(file.buffer).slice(0, 400_000) }, opts);
     return { fileName: file.name, method: "ai", ...ai };
   }
   if (fmt === "heic") return failed(file.name, "La foto está en formato HEIC, que no se puede leer. Sacá una captura de pantalla o elegí la foto desde la galería (se convierte sola a JPG).");
