@@ -56,3 +56,24 @@ describe("impuesto estimado", () => {
     expect(estimateTax(sales, 2024, "persona_ar").lines).toEqual([]);
   });
 });
+
+describe("pérdidas para compensar", () => {
+  it("solo contra ganancia gravada de la misma fuente, y hasta agotarla", async () => {
+    const { harvestIdeas } = await import("../src/lib/tax");
+    const e = estimateTax([
+      { symbol: "AAPL", date: "2026-03-01", result: 1000, cls: "foreign_stock" },
+      { symbol: "GLD", date: "2026-01-08", result: 5000, cls: "cedear" }, // exento: no cuenta
+    ], 2026, "persona_ar");
+    const ideas = harvestIdeas(e, [
+      { symbol: "NVDA", pnl: -700, cls: "foreign_stock" },
+      { symbol: "VOO", pnl: -600, cls: "foreign_stock" },
+      { symbol: "BTC", pnl: -900, cls: "crypto" }, // otra fuente, sin ganancia que compensar
+      { symbol: "MSFT", pnl: 300, cls: "foreign_stock" },
+    ]);
+    expect(ideas).toEqual([
+      { symbol: "NVDA", pnl: -700, offsets: 700, saves: 105 },
+      { symbol: "VOO", pnl: -600, offsets: 300, saves: 45 },
+    ]);
+    expect(harvestIdeas({ ...e, profile: "empresa" }, [{ symbol: "NVDA", pnl: -700, cls: "foreign_stock" }])).toEqual([]);
+  });
+});

@@ -229,7 +229,15 @@ export function closedPositions(input: ClosedInput): ClosedResult {
         continue;
       }
       // Venta o transferencia enviada.
-      if (!ep) continue; // se vendió algo que no figuraba: sin datos para calcular
+      if (!ep) {
+        // Se vendió algo cuya compra no está en el historial: posición con costo desconocido.
+        ep = newEpisode(t.date);
+        ep.lots.push({ date: t.date, quantity: t.quantity ?? null, cost: null });
+        ep.bought.push({ date: t.date, cost: null });
+        ep.qty = t.quantity ?? 0;
+        if (!t.quantity) ep.qtyKnown = false;
+        ep.costUnknown = true;
+      }
       const proceeds = t.type === "sell" ? saleProceeds(t) : 0;
       if (t.type === "transfer_out") ep.transferredOut = true;
       if (t.type === "sell") ep.fees += Math.abs(t.fees ?? 0);

@@ -158,3 +158,21 @@ describe("etiqueta de tenencia", () => {
     expect(holdingLabel(800)).toBe("2 años y 2 meses");
   });
 });
+
+describe("venta sin compra en el historial", () => {
+  it("queda como posición cerrada con costo desconocido, para cargarlo a mano", () => {
+    const transactions = [tx("2025-06-01", "sell", "ZZZ", { quantity: 3, price: 10, amount: 30 })];
+    const { closed } = closedPositions({ transactions, snapshots: [], openSymbols: new Set() });
+    expect(closed[0]).toMatchObject({ symbol: "ZZZ", costUnknown: true, result: null, proceeds: 30, quantity: 3, start: "2025-06-01", end: "2025-06-01" });
+  });
+
+  it("con el costo cargado a mano, el resultado se calcula y el lote del corte se ignora", () => {
+    const snapshots = [{ asOf: "2025-01-31", holdings: [hold("NVDA", 10)] }];
+    const transactions = [
+      tx("2025-01-15", "transfer_in", "NVDA", { quantity: 10, price: 50, description: "Costo de compra cargado a mano (tenencia anterior al historial)" }),
+      tx("2025-06-01", "sell", "NVDA", { quantity: 10, price: 90, amount: 900 }),
+    ];
+    const { closed } = closedPositions({ transactions, snapshots, openSymbols: new Set() });
+    expect(closed[0]).toMatchObject({ symbol: "NVDA", start: "2025-01-15", cost: 500, result: 400, costUnknown: false, quantity: 10 });
+  });
+});
