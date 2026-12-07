@@ -22,6 +22,11 @@ const COLS: { k: Col; label: string; get: (c: ClosedPosition) => number | string
   { k: "bench", label: "Vs índice", get: (c) => c.benchmark?.diff ?? null, wide: true },
 ];
 const PAGE = 25;
+/** Operaciones chicas (premios, airdrops): se agrupan para no tapar las que importan. */
+const isTiny = (c: ClosedPosition) => Math.abs(c.proceeds) < 1 && (c.cost == null || Math.abs(c.cost) < 1) && Math.abs(c.income) < 1;
+/** Montos chicos con centavos; los demás, redondeados. */
+const fmt = (v: number | null | undefined, cur: string) => (v != null && Math.abs(v) < 10 && v !== 0 ? money(v, cur, 2) : money(v, cur));
+const fmtSigned = (v: number | null | undefined, cur: string) => (v != null && Math.abs(v) < 10 && v !== 0 ? `${v > 0 ? "+" : "−"}${money(Math.abs(v), cur, 2)}` : moneySigned(v, cur));
 const dayBefore = (d: string) => new Date(Date.parse(d) - 86400_000).toISOString().slice(0, 10);
 /** Nombre del activo o su tipo; nada si no se sabe. */
 const sub = (c: ClosedPosition) => c.name ?? (c.assetType !== "other" ? ASSET_TYPE_LABEL[c.assetType] : "");
@@ -35,9 +40,12 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
   const [open, setOpen] = useState<string | null>(first ? `${first.symbol}|${first.end}` : null);
   const [tsort, setTsort] = useState<{ k: Col; desc: boolean }>({ k: "end", desc: true });
   const [limit, setLimit] = useState(PAGE);
+  const [showTiny, setShowTiny] = useState(false);
   const years = useMemo(() => summarize(closed).years, [closed]);
-  const list = useMemo(() => (year == null ? closed : closed.filter((c) => c.end.startsWith(String(year)))), [closed, year]);
-  const s = useMemo(() => summarize(list), [list]);
+  const ofYear = useMemo(() => (year == null ? closed : closed.filter((c) => c.end.startsWith(String(year)))), [closed, year]);
+  const tiny = useMemo(() => ofYear.filter(isTiny), [ofYear]);
+  const list = useMemo(() => (showTiny || tiny.length < 3 ? ofYear : ofYear.filter((c) => !isTiny(c))), [ofYear, tiny, showTiny]);
+  const s = useMemo(() => summarize(ofYear), [ofYear]);
   const key = (c: ClosedPosition) => `${c.symbol}|${c.end}`;
   const tableRows = useMemo(() => {
     const get = COLS.find((c) => c.k === tsort.k)!.get;
@@ -126,14 +134,14 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                     </td>
                     <td><span className="stack-sm" style={{ gap: 1, alignItems: "flex-end" }}><span>{date(c.start)} → {date(c.end)}</span>{c.inferred && <span className="xs muted">según el corte</span>}</span></td>
                     <td>{holdingLabel(c.days)}</td>
-                    <td>{c.cost != null ? money(c.cost, currency) : <span className="muted">desconocido</span>}</td>
-                    <td>{c.transferredOut ? <span className="muted">transferida</span> : money(c.proceeds, currency)}</td>
+                    <td>{c.cost != null ? fmt(c.cost, currency) : <span className="muted">desconocido</span>}</td>
+                    <td>{c.transferredOut ? <span className="muted">transferida</span> : fmt(c.proceeds, currency)}</td>
                     <td>
                       {c.result != null
-                        ? <span className="stack-sm" style={{ gap: 1, alignItems: "flex-end" }}><span className={`strong ${tone(c.result)}`}>{moneySigned(c.result, currency)}</span><span className={`xs ${tone(c.result)}`}>{c.returnPct != null ? pct(c.returnPct) : ""}{c.income ? ` · cobrado ${moneySigned(c.income, currency)}` : ""}</span></span>
+                        ? <span className="stack-sm" style={{ gap: 1, alignItems: "flex-end" }}><span className={`strong ${tone(c.result)}`}>{fmtSigned(c.result, currency)}</span><span className={`xs ${tone(c.result)}`}>{c.returnPct != null ? pct(c.returnPct) : ""}{c.income ? ` · cobrado ${moneySigned(c.income, currency)}` : ""}</span></span>
                         : <span className="muted">{c.transferredOut ? "Transferida" : "Sin costo conocido"}</span>}
                     </td>
-                    <td className={`wide-only ${tone(c.annualizedPct)}`}>{c.annualizedPct != null && c.days >= 30 ? `${pct(c.annualizedPct)}` : "—"}</td>
+                    <td className={`wide-only ${tone(c.annualizedPct)}`}>{c.annualizedPct != null && c.days >= 90 ? `${pct(c.annualizedPct)}` : "—"}</td>
                     <td className={`wide-only ${tone(c.benchmark?.diff)}`}>{c.benchmark ? moneySigned(c.benchmark.diff, currency) : "—"}</td>
                   </tr>
                   {open === key(c) && (
@@ -176,7 +184,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                   </span>
                 </span>
                 <span className="stack-sm" style={{ gap: 1, alignItems: "flex-end", flex: "none" }}>
-                  <span className={`strong ${tone(c.result)}`}>{c.result != null ? moneySigned(c.result, currency) : c.transferredOut ? "Transferida" : "Sin costo conocido"}</span>
+                  <span className={`strong ${tone(c.result)}`}>{c.result != null ? fmtSigned(c.result, currency) : c.transferredOut ? "Transferida" : "Sin costo conocido"}</span>
                   {c.returnPct != null && <span className={`xs ${tone(c.result)}`}>{pct(c.returnPct)}</span>}
                 </span>
               </div>
@@ -188,6 +196,15 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
       </div>
       {list.length > limit && (
         <button type="button" className="btn block" onClick={() => setLimit(limit + PAGE)}>Ver {Math.min(PAGE, list.length - limit)} más</button>
+      )}
+      {tiny.length >= 3 && (
+        <button type="button" className="card row tap" style={{ width: "100%", textAlign: "left", font: "inherit", color: "inherit", cursor: "pointer", alignItems: "center" }} onClick={() => setShowTiny(!showTiny)} aria-expanded={showTiny}>
+          <span className="stack-sm" style={{ gap: 2 }}>
+            <span className="small strong">{tiny.length} operaciones chicas{showTiny ? "" : " (ocultas)"}</span>
+            <span className="xs muted">Premios, airdrops y restos de menos de {money(1, currency)} cada uno{tiny.some((c) => c.result == null) ? ` · ${tiny.filter((c) => c.result == null).length} sin costo conocido` : ""}</span>
+          </span>
+          <span className={`small strong ${tone(tiny.reduce((a, c) => a + (c.result ?? 0), 0))}`}>{fmtSigned(tiny.reduce((a, c) => a + (c.result ?? 0), 0), currency)} {showTiny ? "· ocultar" : "· ver"}</span>
+        </button>
       )}
 
       {(year ?? years[0]) != null && (
@@ -236,7 +253,7 @@ function Detail({ c, currency, benchmark, base, portfolioId }: { c: ClosedPositi
         </div>
         <div>
           <KV k="Tenencia" v={`${holdingLabel(c.days)} (${c.days} días)`} />
-          {c.annualizedPct != null && c.days >= 30 && <KV k="Rendimiento anualizado" v={`${pct(c.annualizedPct)} por año`} cls={tone(c.annualizedPct)} />}
+          {c.annualizedPct != null && c.days >= 90 && <KV k="Rendimiento anualizado" v={`${pct(c.annualizedPct)} por año`} cls={tone(c.annualizedPct)} />}
           {c.benchmark && <KV k={`El mismo dinero en ${benchmark}`} v={`${moneySigned(c.benchmark.result, currency)} → ${moneySigned(c.benchmark.diff, currency)} ${c.benchmark.diff >= 0 ? "mejor" : "peor"}`} cls={tone(c.benchmark.diff)} />}
           {c.sales.length > 1 && (
             <div className="stack-sm" style={{ paddingTop: 8 }}>

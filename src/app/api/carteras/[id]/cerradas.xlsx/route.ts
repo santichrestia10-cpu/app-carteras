@@ -46,7 +46,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
     s1.addRow({
       symbol: c.symbol, name: c.name ?? "", cls: RULES[cls].label, start: c.start, end: c.end, hold: holdingLabel(c.days), days: c.days,
       quantity: c.quantity, cost: c.cost, proceeds: c.transferredOut ? null : c.proceeds, income: c.income || null, fees: c.fees || null, withholding: c.withholding || null,
-      result: c.result, pct: c.returnPct, annual: c.annualizedPct != null && c.days >= 30 ? c.annualizedPct : null, bench: c.benchmark?.diff ?? null,
+      result: c.result, pct: c.returnPct, annual: c.annualizedPct != null && c.days >= 90 ? c.annualizedPct : null, bench: c.benchmark?.diff ?? null,
       note: [c.costUnknown ? "Costo desconocido: se compró antes del historial cargado" : "", c.transferredOut ? "Transferida a otra cuenta" : "", c.inferred ? "Cierre deducido del corte siguiente (sin cantidades)" : "", m.assetType === "other" ? "" : ""].filter(Boolean).join(". "),
     });
   }
