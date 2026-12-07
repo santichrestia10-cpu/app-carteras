@@ -243,16 +243,16 @@ function Detail({ c, currency, benchmark, base, portfolioId }: { c: ClosedPositi
     <div className="stack-sm closed-detail" style={{ paddingTop: 6 }}>
       <div className="closed-detail-grid">
         <div>
-          <KV k={`Compras (${c.buys})`} v={c.cost != null ? money(c.cost, currency) : "Costo desconocido"} />
-          <KV k={`Ventas (${c.sales.length})${c.quantity ? ` · ${qty(c.quantity)}` : ""}`} v={c.transferredOut ? "Transferida a otra cuenta" : money(c.proceeds, currency)} />
-          {c.income !== 0 && <KV k="Cobrado (dividendos, cupones)" v={moneySigned(c.income, currency)} cls={tone(c.income)} />}
-          {c.fees !== 0 && <KV k="Comisiones" v={money(c.fees, currency)} />}
-          <KV k="Resultado" v={c.result != null ? `${moneySigned(c.result, currency)} (${pct(c.returnPct)})` : "—"} cls={tone(c.result)} total />
+          <KV k={`Compras (${c.buys})`} v={c.cost != null ? fmt(c.cost, currency) : "Costo desconocido"} />
+          <KV k={`Ventas (${c.sales.length})${c.quantity ? ` · ${qty(c.quantity)}` : ""}`} v={c.transferredOut ? "Transferida a otra cuenta" : fmt(c.proceeds, currency)} />
+          {c.income !== 0 && <KV k="Cobrado (dividendos, cupones)" v={fmtSigned(c.income, currency)} cls={tone(c.income)} />}
+          {c.fees !== 0 && <KV k="Comisiones" v={fmt(c.fees, currency)} />}
+          <KV k="Resultado" v={c.result != null ? `${fmtSigned(c.result, currency)}${c.returnPct != null ? ` (${pct(c.returnPct)})` : ""}` : "—"} cls={tone(c.result)} total />
           {c.withholding !== 0 && <KV k="Retenciones de impuestos" v={moneySigned(c.withholding, currency)} cls={tone(c.withholding)} />}
           {c.withholding !== 0 && net != null && <KV k="Neto en el bolsillo" v={moneySigned(net, currency)} cls={tone(net)} total />}
         </div>
         <div>
-          <KV k="Tenencia" v={`${holdingLabel(c.days)} (${c.days} días)`} />
+          <KV k="Tenencia" v={c.days >= 31 ? `${holdingLabel(c.days)} (${c.days} días)` : holdingLabel(c.days)} />
           {c.annualizedPct != null && c.days >= 90 && <KV k="Rendimiento anualizado" v={`${pct(c.annualizedPct)} por año`} cls={tone(c.annualizedPct)} />}
           {c.benchmark && <KV k={`El mismo dinero en ${benchmark}`} v={`${moneySigned(c.benchmark.result, currency)} → ${moneySigned(c.benchmark.diff, currency)} ${c.benchmark.diff >= 0 ? "mejor" : "peor"}`} cls={tone(c.benchmark.diff)} />}
           {c.sales.length > 1 && (
@@ -261,7 +261,7 @@ function Detail({ c, currency, benchmark, base, portfolioId }: { c: ClosedPositi
               {c.sales.map((s, i) => (
                 <div key={i} className="row small" style={{ gap: 8 }}>
                   <span className="muted">{date(s.date)}{s.quantity ? ` · ${qty(s.quantity)}` : ""}</span>
-                  <span>{money(s.proceeds, currency)}{s.result != null && <span className={`xs ${tone(s.result)}`}> ({moneySigned(s.result, currency)})</span>}</span>
+                  <span>{fmt(s.proceeds, currency)}{s.result != null && <span className={`xs ${tone(s.result)}`}> ({fmtSigned(s.result, currency)})</span>}</span>
                 </div>
               ))}
             </div>
