@@ -6,26 +6,27 @@ import { holdingLabel, summarize, type ClosedPosition, type OpenRealized } from 
 import { date, money, moneySigned, pct, qty, tone } from "@/lib/format";
 import { colorFor } from "./colors";
 
-type Col = "symbol" | "end" | "days" | "cost" | "proceeds" | "income" | "result" | "pct" | "annual" | "bench";
+type Col = "symbol" | "end" | "days" | "cost" | "proceeds" | "result" | "annual" | "bench";
 const COLS: { k: Col; label: string; get: (c: ClosedPosition) => number | string | null; wide?: boolean }[] = [
   { k: "symbol", label: "Activo", get: (c) => c.symbol },
   { k: "end", label: "Comprado → vendido", get: (c) => c.end },
   { k: "days", label: "Tenencia", get: (c) => c.days },
   { k: "cost", label: "Costo", get: (c) => c.cost },
   { k: "proceeds", label: "Vendido", get: (c) => c.proceeds },
-  { k: "income", label: "Cobrado", get: (c) => c.income, wide: true },
   { k: "result", label: "Resultado", get: (c) => c.result },
-  { k: "pct", label: "%", get: (c) => c.returnPct },
   { k: "annual", label: "Anualizado", get: (c) => c.annualizedPct, wide: true },
   { k: "bench", label: "Vs índice", get: (c) => c.benchmark?.diff ?? null, wide: true },
 ];
 const PAGE = 25;
+/** Nombre del activo o su tipo; nada si no se sabe. */
+const sub = (c: ClosedPosition) => c.name ?? (c.assetType !== "other" ? ASSET_TYPE_LABEL[c.assetType] : "");
 
-export default function ClosedList({ closed, openRealized, currency, benchmark, portfolioId }: {
-  closed: ClosedPosition[]; openRealized: OpenRealized[]; currency: string; benchmark: string; portfolioId: string;
+export default function ClosedList({ closed, openRealized, currency, benchmark, portfolioId, initialOpen = null }: {
+  closed: ClosedPosition[]; openRealized: OpenRealized[]; currency: string; benchmark: string; portfolioId: string; initialOpen?: string | null;
 }) {
   const [year, setYear] = useState<number | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const first = initialOpen ? closed.find((c) => c.symbol === initialOpen) : null;
+  const [open, setOpen] = useState<string | null>(first ? `${first.symbol}|${first.end}` : null);
   const [tsort, setTsort] = useState<{ k: Col; desc: boolean }>({ k: "end", desc: true });
   const [limit, setLimit] = useState(PAGE);
   const years = useMemo(() => summarize(closed).years, [closed]);
@@ -75,7 +76,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
               </span>
             </div>
           </div>
-          <div className="grid3 closed-kpis">
+          <div className="grid2 closed-kpis">
             <Mini label="Mejor" value={s.best ? `${s.best.symbol} ${moneySigned(s.best.result, currency)}` : "—"} t={s.best?.result} />
             <Mini label="Peor" value={s.worst ? `${s.worst.symbol} ${moneySigned(s.worst.result, currency)}` : "—"} t={s.worst?.result} />
             <Mini label="Tenencia promedio" value={s.avgDays != null ? holdingLabel(s.avgDays) : "—"} />
@@ -110,7 +111,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                         <i className="dot" style={{ background: colorFor(c.assetType) }} title={ASSET_TYPE_LABEL[c.assetType]} />
                         <span className="stack-sm" style={{ gap: 1, minWidth: 0 }}>
                           <b>{c.symbol}</b>
-                          <span className="xs muted ellipsis pos-sub">{c.name ?? ASSET_TYPE_LABEL[c.assetType]}</span>
+                          {sub(c) && <span className="xs muted ellipsis pos-sub">{sub(c)}</span>}
                         </span>
                       </button>
                     </td>
@@ -118,9 +119,11 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                     <td>{holdingLabel(c.days)}</td>
                     <td>{c.cost != null ? money(c.cost, currency) : <span className="muted">desconocido</span>}</td>
                     <td>{c.transferredOut ? <span className="muted">transferida</span> : money(c.proceeds, currency)}</td>
-                    <td className="wide-only">{c.income ? moneySigned(c.income, currency) : "—"}</td>
-                    <td className={`strong ${tone(c.result)}`}>{c.result != null ? moneySigned(c.result, currency) : "—"}</td>
-                    <td className={tone(c.result)}>{c.returnPct != null ? pct(c.returnPct) : "—"}</td>
+                    <td>
+                      {c.result != null
+                        ? <span className="stack-sm" style={{ gap: 1, alignItems: "flex-end" }}><span className={`strong ${tone(c.result)}`}>{moneySigned(c.result, currency)}</span><span className={`xs ${tone(c.result)}`}>{c.returnPct != null ? pct(c.returnPct) : ""}{c.income ? ` · cobrado ${moneySigned(c.income, currency)}` : ""}</span></span>
+                        : <span className="muted">{c.transferredOut ? "Transferida" : "Sin costo conocido"}</span>}
+                    </td>
                     <td className={`wide-only ${tone(c.annualizedPct)}`}>{c.annualizedPct != null && c.days >= 30 ? `${pct(c.annualizedPct)}` : "—"}</td>
                     <td className={`wide-only ${tone(c.benchmark?.diff)}`}>{c.benchmark ? moneySigned(c.benchmark.diff, currency) : "—"}</td>
                   </tr>
@@ -137,9 +140,10 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                   <td /><td />
                   <td>{money(list.reduce((a, c) => a + (c.cost ?? 0), 0), currency)}</td>
                   <td>{money(list.reduce((a, c) => a + c.proceeds, 0), currency)}</td>
-                  <td className="wide-only">{moneySigned(s.income, currency)}</td>
-                  <td className={`strong ${tone(s.result)}`}>{moneySigned(s.result, currency)}</td>
-                  <td /><td className="wide-only" />
+                  <td>
+                    <span className="stack-sm" style={{ gap: 1, alignItems: "flex-end" }}><span className={`strong ${tone(s.result)}`}>{moneySigned(s.result, currency)}</span>{s.income !== 0 && <span className={`xs ${tone(s.income)}`}>cobrado {moneySigned(s.income, currency)}</span>}</span>
+                  </td>
+                  <td className="wide-only" />
                   <td className={`wide-only ${tone(s.benchmarkDiff)}`}>{s.benchmarkDiff != null ? moneySigned(s.benchmarkDiff, currency) : "—"}</td>
                 </tr>
               </tfoot>
@@ -159,12 +163,12 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                   <i className="dot" style={{ background: colorFor(c.assetType) }} />
                   <span className="stack-sm" style={{ gap: 1, minWidth: 0 }}>
                     <b style={{ fontFamily: "var(--display)", fontSize: 15 }}>{c.symbol}</b>
-                    <span className="xs muted ellipsis">{c.name ?? ASSET_TYPE_LABEL[c.assetType]}</span>
+                    {sub(c) && <span className="xs muted ellipsis">{sub(c)}</span>}
                   </span>
                 </span>
                 <span className="stack-sm" style={{ gap: 1, alignItems: "flex-end", flex: "none" }}>
-                  <span className={`strong ${tone(c.result)}`}>{c.result != null ? moneySigned(c.result, currency) : c.transferredOut ? "Transferida" : "Sin costo"}</span>
-                  <span className={`xs ${tone(c.result)}`}>{c.returnPct != null ? pct(c.returnPct) : c.cost == null ? "costo desconocido" : ""}</span>
+                  <span className={`strong ${tone(c.result)}`}>{c.result != null ? moneySigned(c.result, currency) : c.transferredOut ? "Transferida" : "Sin costo conocido"}</span>
+                  {c.returnPct != null && <span className={`xs ${tone(c.result)}`}>{pct(c.returnPct)}</span>}
                 </span>
               </div>
               <span className="xs muted">{date(c.start)} → {date(c.end)} · {holdingLabel(c.days)}{c.inferred ? " · según el corte" : ""}</span>
