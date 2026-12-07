@@ -1,4 +1,5 @@
 "use server";
+import { TAX_PROFILES } from "@/lib/tax";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -208,4 +209,16 @@ export async function revokeShare(portfolioId: string, id: string) {
   const supabase = await createClient();
   await supabase.from("shares").update({ revoked_at: new Date().toISOString() }).eq("id", id);
   revalidatePath(`/carteras/${portfolioId}/ajustes`);
+}
+
+/** Perfil fiscal de una cartera (para la estimación de impuestos de las posiciones cerradas). */
+export async function setTaxProfile(portfolioId: string, profile: string): Promise<FormState> {
+  if (!(TAX_PROFILES as readonly string[]).includes(profile)) return { error: "Perfil inválido." };
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: "Tu sesión venció. Volvé a ingresar." };
+  const { error } = await supabase.from("tax_prefs").upsert({ portfolio_id: portfolioId, owner: user.id, profile, updated_at: new Date().toISOString() });
+  if (error) return { error: "No se pudo guardar. Probá de nuevo en un rato." };
+  revalidatePath(`/carteras/${portfolioId}/cerradas`);
+  return { ok: true };
 }

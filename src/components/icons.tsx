@@ -3,6 +3,7 @@ type P = { size?: number };
 const base = (size = 22) => ({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true });
 export const Back = ({ size }: P) => <svg {...base(size)}><path d="M15 5l-7 7 7 7" /></svg>;
 export const Close = ({ size }: P) => <svg {...base(size)}><path d="M6 6l12 12M18 6L6 18" /></svg>;
+export const Download = ({ size }: P) => <svg {...base(size)}><path d="M12 4v12M7 11l5 5 5-5M4 20h16" /></svg>;
 export const Upload = ({ size }: P) => <svg {...base(size)}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>;
 export const Plus = ({ size }: P) => <svg {...base(size)}><path d="M12 5v14M5 12h14" /></svg>;
 export const User = ({ size }: P) => <svg {...base(size)}><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>;

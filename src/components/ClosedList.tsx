@@ -5,6 +5,9 @@ import { ASSET_TYPE_LABEL } from "@/lib/model";
 import { holdingLabel, summarize, type ClosedPosition, type OpenRealized } from "@/lib/closed";
 import { date, money, moneySigned, pct, qty, tone } from "@/lib/format";
 import { colorFor } from "./colors";
+import TaxCard from "./TaxCard";
+import type { SaleForTax, TaxProfile } from "@/lib/tax";
+import { Download } from "./icons";
 
 type Col = "symbol" | "end" | "days" | "cost" | "proceeds" | "result" | "annual" | "bench";
 const COLS: { k: Col; label: string; get: (c: ClosedPosition) => number | string | null; wide?: boolean }[] = [
@@ -21,8 +24,9 @@ const PAGE = 25;
 /** Nombre del activo o su tipo; nada si no se sabe. */
 const sub = (c: ClosedPosition) => c.name ?? (c.assetType !== "other" ? ASSET_TYPE_LABEL[c.assetType] : "");
 
-export default function ClosedList({ closed, openRealized, currency, benchmark, portfolioId, initialOpen = null }: {
+export default function ClosedList({ closed, openRealized, currency, benchmark, portfolioId, initialOpen = null, taxSales, taxProfile, incomeByYear }: {
   closed: ClosedPosition[]; openRealized: OpenRealized[]; currency: string; benchmark: string; portfolioId: string; initialOpen?: string | null;
+  taxSales: SaleForTax[]; taxProfile: TaxProfile; incomeByYear: Record<string, number>;
 }) {
   const [year, setYear] = useState<number | null>(null);
   const first = initialOpen ? closed.find((c) => c.symbol === initialOpen) : null;
@@ -75,6 +79,9 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                 {s.unknown > 0 && <> · {s.unknown} sin costo conocido</>}
               </span>
             </div>
+            <a href={`/api/carteras/${portfolioId}/cerradas.xlsx${year ? `?anio=${year}` : ""}`} className="btn" style={{ height: 40, flex: "none" }} download>
+              <Download size={18} /><span className="small">Excel</span>
+            </a>
           </div>
           <div className="grid2 closed-kpis">
             <Mini label="Mejor" value={s.best ? `${s.best.symbol} ${moneySigned(s.best.result, currency)}` : "—"} t={s.best?.result} />
@@ -179,6 +186,10 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
       </div>
       {list.length > limit && (
         <button type="button" className="btn block" onClick={() => setLimit(limit + PAGE)}>Ver {Math.min(PAGE, list.length - limit)} más</button>
+      )}
+
+      {(year ?? years[0]) != null && (
+        <TaxCard portfolioId={portfolioId} sales={taxSales} year={year ?? years[0]} initialProfile={taxProfile} currency={currency} income={incomeByYear[String(year ?? years[0])] ?? 0} />
       )}
 
       {openRealized.length > 0 && (

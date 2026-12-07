@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { isLocalListing, normCurrency } from "./fx";
 import { closedPositions } from "./closed";
+import { TAX_PROFILES, type TaxProfile } from "./tax";
 
 export interface PortfolioRow {
   id: string;
@@ -178,6 +179,13 @@ export async function loadClosed(v: PortfolioView, opts: { client?: SupabaseClie
   for (const c of draft.closed) { dates.add(c.end); c.sales.forEach((s) => dates.add(s.since)); }
   for (const t of v.transactions) if (t.symbol && (t.type === "buy" || t.type === "transfer_in")) dates.add(t.date);
   for (const s of snapshots) dates.add(s.asOf);
-  const closes = dates.size ? await getCloses(v.benchmark.symbol, [...dates]) : {};
-  return closedPositions({ transactions: v.transactions, snapshots, openSymbols, benchClose: (d) => closes[d] ?? null });
+  const [closes, pref] = await Promise.all([
+    dates.size ? getCloses(v.benchmark.symbol, [...dates]) : Promise.resolve({} as Record<string, number>),
+    supabase.from("tax_prefs").select("profile").eq("portfolio_id", v.portfolio.id).maybeSingle(),
+  ]);
+  const result = closedPositions({ transactions: v.transactions, snapshots, openSymbols, benchClose: (d) => closes[d] ?? null });
+  // Las posiciones abiertas también aportan tipo y moneda.
+  for (const p of v.valuation.positions) if (!result.meta[p.symbol] || result.meta[p.symbol].assetType === "other") result.meta[p.symbol] = { assetType: p.assetType, currency: p.currency ?? null };
+  const profile = (TAX_PROFILES as readonly string[]).includes(pref.data?.profile ?? "") ? (pref.data!.profile as TaxProfile) : "persona_ar";
+  return { ...result, profile };
 }

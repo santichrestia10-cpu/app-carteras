@@ -29,6 +29,8 @@ export interface ClosedPosition {
   symbol: string;
   name: string | null;
   assetType: AssetType;
+  /** Moneda en la que cotiza (ARS = cotiza en el país). */
+  currency: string | null;
   start: string;
   end: string;
   days: number;
@@ -134,7 +136,14 @@ export interface ClosedInput {
   benchClose?: (date: string) => number | null;
 }
 
-export function closedPositions(input: ClosedInput): { closed: ClosedPosition[]; openRealized: OpenRealized[] } {
+export interface ClosedResult {
+  closed: ClosedPosition[];
+  openRealized: OpenRealized[];
+  /** Tipo y moneda de cada activo visto en algún corte (para clasificar). */
+  meta: Record<string, { assetType: AssetType; currency: string | null }>;
+}
+
+export function closedPositions(input: ClosedInput): ClosedResult {
   const snaps = [...input.snapshots].sort((a, b) => a.asOf.localeCompare(b.asOf));
   const bySymbol = new Map<string, Transaction[]>();
   for (const t of input.transactions) {
@@ -143,8 +152,8 @@ export function closedPositions(input: ClosedInput): { closed: ClosedPosition[];
     if (list) list.push(t); else bySymbol.set(t.symbol, [t]);
   }
   // Nombre y tipo de cada activo, del corte más reciente que lo tenga.
-  const meta = new Map<string, { name: string | null; assetType: AssetType }>();
-  for (const s of snaps) for (const h of s.holdings) meta.set(h.symbol, { name: h.name ?? null, assetType: h.assetType });
+  const meta = new Map<string, { name: string | null; assetType: AssetType; currency: string | null }>();
+  for (const s of snaps) for (const h of s.holdings) meta.set(h.symbol, { name: h.name ?? null, assetType: h.assetType, currency: h.currency ?? null });
 
   const closed: ClosedPosition[] = [];
   const openRealized: OpenRealized[] = [];
@@ -171,7 +180,7 @@ export function closedPositions(input: ClosedInput): { closed: ClosedPosition[];
       const e = ep;
       const m = meta.get(symbol);
       lastClosed = {
-        symbol, name: m?.name ?? null, assetType: m?.assetType ?? "other",
+        symbol, name: m?.name ?? null, assetType: m?.assetType ?? "other", currency: m?.currency ?? txs[0].currency ?? null,
         start: e.start, end, days: daysBetween(e.start, end),
         quantity: e.qtyKnown ? e.sales.reduce((s, x) => s + (x.quantity ?? 0), 0) : null,
         cost: e.costUnknown ? null : e.cost, costUnknown: e.costUnknown, proceeds: e.proceeds, fees: e.fees, income: e.income, withholding: e.withholding,
@@ -295,7 +304,10 @@ export function closedPositions(input: ClosedInput): { closed: ClosedPosition[];
   }
 
   closed.sort((a, b) => b.end.localeCompare(a.end) || a.symbol.localeCompare(b.symbol));
-  return { closed, openRealized };
+  const metaOut: ClosedResult["meta"] = {};
+  for (const [sym, m] of meta) metaOut[sym] = { assetType: m.assetType, currency: m.currency };
+  for (const [sym, list] of bySymbol) if (!metaOut[sym]) metaOut[sym] = { assetType: "other", currency: list[0].currency ?? null };
+  return { closed, openRealized, meta: metaOut };
 }
 
 export function summarize(closed: ClosedPosition[]): ClosedSummary {
