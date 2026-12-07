@@ -13,6 +13,8 @@ const EPS = 1e-6;
 const DAY = 86400_000;
 /** Transferencias recibidas que son ingresos en especie (rendimientos, airdrops): costo cero. */
 const IN_KIND = /rendimiento|airdrop|premio|regalo|distribuci|recompensa|reward|staking|launchpool/i;
+/** El fondo de una billetera (Mercado Pago, cuenta remunerada): es plata, no una inversión que se cierra. */
+const WALLET_LEG = /cuotapartes|saldo inicial en el fondo/i;
 /** Costo cargado a mano por el usuario (reemplaza al lote inicial del corte). */
 export const MANUAL_COST = /cargado a mano/i;
 
@@ -162,6 +164,7 @@ export function closedPositions(input: ClosedInput): ClosedResult {
   const bought = new Map<ClosedPosition, { date: string; cost: number | null }[]>();
 
   for (const [symbol, txs] of bySymbol) {
+    if (txs.some((t) => (t.type === "buy" || t.type === "sell") && WALLET_LEG.test(t.description ?? ""))) continue;
     txs.sort((a, b) => a.date.localeCompare(b.date) || (ORDER[a.type] ?? 2) - (ORDER[b.type] ?? 2));
     let ep: Episode | null = null;
     let lastClosed: ClosedPosition | null = null;

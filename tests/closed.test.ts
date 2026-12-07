@@ -191,3 +191,13 @@ describe("varias ventas seguidas sin cantidades", () => {
     expect(closed[0].sales).toHaveLength(2);
   });
 });
+
+describe("fondo de una billetera", () => {
+  it("las suscripciones y rescates del fondo no son posiciones cerradas", () => {
+    const transactions = [
+      tx("2025-01-01", "buy", "MERCADO FONDO", { quantity: 100, price: 1, amount: -100, description: "Suscripción de cuotapartes" }),
+      tx("2025-02-01", "sell", "MERCADO FONDO", { quantity: 100, price: 1.02, amount: 102, description: "Rescate de cuotapartes" }),
+    ];
+    expect(closedPositions({ transactions, snapshots: [], openSymbols: new Set() }).closed).toEqual([]);
+  });
+});
