@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import Link from "next/link";
 import TopBar from "@/components/TopBar";
+import { Check } from "@/components/icons";
 import PositionsList from "@/components/PositionsList";
 import { loadPortfolio } from "@/lib/data";
 
@@ -15,6 +17,11 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   return (
     <main className="page wide with-nav">
       <TopBar title="Posiciones" subtitle={`${v.portfolio.name} · ${v.valuation.positions.length} abiertas`} back={`/carteras/${id}`} />
+      {/* En la compu, "Cerradas" está en la barra lateral. */}
+      <Link href={`/carteras/${id}/cerradas`} className="card row tap phone-only" style={{ textDecoration: "none", color: "inherit", alignItems: "center", padding: "12px 16px" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Check size={18} /><span className="small strong">Posiciones cerradas</span></span>
+        <span className="small muted">Lo que ya vendiste y cuánto dejó ›</span>
+      </Link>
       <PositionsList key={`${q.tipo ?? ""}-${q.orden ?? ""}-${q.ver ?? ""}`} portfolioId={id} currency={v.portfolio.base_currency} positions={v.valuation.positions} notes={v.notes} tradeCounts={tradeCounts}
         initialType={q.tipo ?? ""} initialSort={q.orden ?? "value"} initialOpen={q.ver ?? null} />
     </main>

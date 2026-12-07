@@ -497,3 +497,14 @@ th[aria-sort] .th-sort { color: var(--ink); font-weight: 600; }
   /* Las hojas que suben desde abajo en el celular acá son ventanas centradas */
   .sheet { margin: auto; border-radius: 20px; max-width: 520px; box-shadow: 0 20px 60px rgba(14, 23, 38, 0.25); }
 }
+
+/* Posiciones cerradas */
+.closed-kpis { gap: 12px 10px; }
+.closed-detail-grid { display: grid; grid-template-columns: 1fr; gap: 0 28px; }
+@media (min-width: 1024px) {
+  .closed-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .closed-detail-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .closed-detail .kv { font-size: 13.5px; }
+}
+.phone-only { display: flex; }
+@media (min-width: 1024px) { .phone-only { display: none; } }

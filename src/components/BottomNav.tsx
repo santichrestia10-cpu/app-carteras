@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { APP_NAME } from "@/lib/brand";
-import { Back, Bell, Grid, ListIcon, Swap, Trend, Upload } from "./icons";
+import { Back, Bell, Check, Grid, ListIcon, Swap, Trend, Upload } from "./icons";
 
 export default function BottomNav({ id }: { id: string }) {
   const path = usePathname();
@@ -10,6 +10,8 @@ export default function BottomNav({ id }: { id: string }) {
   const items = [
     { href: base, label: "Resumen", icon: <Grid /> },
     { href: `${base}/posiciones`, label: "Posiciones", icon: <ListIcon /> },
+    // En el celular se llega desde Posiciones (la barra de abajo tiene lugar para cinco).
+    { href: `${base}/cerradas`, label: "Cerradas", icon: <Check />, deskOnly: true },
     { href: `${base}/evolucion`, label: "Evolución", icon: <Trend /> },
     { href: `${base}/movimientos`, label: "Movimientos", icon: <Swap /> },
     { href: `${base}/alertas`, label: "Alertas", icon: <Bell /> },
@@ -25,7 +27,7 @@ export default function BottomNav({ id }: { id: string }) {
       <Link href="/" className="nav-back desk-only"><Back size={16} />Mis carteras</Link>
       <span className="nav-label desk-only">Esta cartera</span>
       {items.map((i) => (
-        <Link key={i.href} href={i.href} aria-current={path === i.href ? "page" : undefined}>{i.icon}{i.label}</Link>
+        <Link key={i.href} href={i.href} className={i.deskOnly ? "desk-only" : undefined} aria-current={path === i.href ? "page" : undefined}>{i.icon}{i.label}</Link>
       ))}
       <span className="nav-sep desk-only" aria-hidden="true" />
       <Link href={`${base}/cargar`} className="desk-only"><Upload size={20} />Cargar documentos</Link>

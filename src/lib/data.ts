@@ -9,6 +9,7 @@ import { getArQuotes, getCloses, getCryptoQuotes, getMepChange, getQuotes, isCry
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { isLocalListing, normCurrency } from "./fx";
+import { closedPositions } from "./closed";
 
 export interface PortfolioRow {
   id: string;
@@ -150,4 +151,33 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean; cli
     hasLivePrices: valuation.positions.some((p) => p.priceSource === "live"),
     anchorHoldings: holdings,
   };
+}
+
+/**
+ * Posiciones cerradas de una cartera: necesita las tenencias de todos los cortes (para saber,
+ * cuando el broker no informa cantidades, en qué corte dejó de estar cada activo) y los cierres
+ * del índice en las fechas de compra y de venta, para comparar.
+ */
+export async function loadClosed(v: PortfolioView, opts: { client?: SupabaseClient } = {}) {
+  const supabase = opts.client ?? (await createClient());
+  const snaps = v.snapshots.filter((s) => s.source !== "import");
+  const byId = new Map<string, Holding[]>();
+  if (snaps.length) {
+    const { data } = await supabase.from("holdings").select("snapshot_id, symbol, name, asset_type, quantity, price, market_value, cost_basis, currency").in("snapshot_id", snaps.map((s) => s.id));
+    for (const r of data ?? []) {
+      const list = byId.get(r.snapshot_id) ?? [];
+      list.push(toHolding(r as HoldingRow));
+      byId.set(r.snapshot_id, list);
+    }
+  }
+  const snapshots = snaps.map((s) => ({ asOf: s.as_of, holdings: byId.get(s.id) ?? [] }));
+  const openSymbols = new Set(v.valuation.positions.map((p) => p.symbol));
+  // Primero sin índice, para saber qué fechas hacen falta; después con él.
+  const draft = closedPositions({ transactions: v.transactions, snapshots, openSymbols });
+  const dates = new Set<string>();
+  for (const c of draft.closed) { dates.add(c.end); c.sales.forEach((s) => dates.add(s.since)); }
+  for (const t of v.transactions) if (t.symbol && (t.type === "buy" || t.type === "transfer_in")) dates.add(t.date);
+  for (const s of snapshots) dates.add(s.asOf);
+  const closes = dates.size ? await getCloses(v.benchmark.symbol, [...dates]) : {};
+  return closedPositions({ transactions: v.transactions, snapshots, openSymbols, benchClose: (d) => closes[d] ?? null });
 }

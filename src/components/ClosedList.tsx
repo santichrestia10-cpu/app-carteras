@@ -1,0 +1,246 @@
+"use client";
+import Link from "next/link";
+import { Fragment, useMemo, useState } from "react";
+import { ASSET_TYPE_LABEL } from "@/lib/model";
+import { holdingLabel, summarize, type ClosedPosition, type OpenRealized } from "@/lib/closed";
+import { date, money, moneySigned, pct, qty, tone } from "@/lib/format";
+import { colorFor } from "./colors";
+
+type Col = "symbol" | "end" | "days" | "cost" | "proceeds" | "income" | "result" | "pct" | "annual" | "bench";
+const COLS: { k: Col; label: string; get: (c: ClosedPosition) => number | string | null; wide?: boolean }[] = [
+  { k: "symbol", label: "Activo", get: (c) => c.symbol },
+  { k: "end", label: "Comprado → vendido", get: (c) => c.end },
+  { k: "days", label: "Tenencia", get: (c) => c.days },
+  { k: "cost", label: "Costo", get: (c) => c.cost },
+  { k: "proceeds", label: "Vendido", get: (c) => c.proceeds },
+  { k: "income", label: "Cobrado", get: (c) => c.income, wide: true },
+  { k: "result", label: "Resultado", get: (c) => c.result },
+  { k: "pct", label: "%", get: (c) => c.returnPct },
+  { k: "annual", label: "Anualizado", get: (c) => c.annualizedPct, wide: true },
+  { k: "bench", label: "Vs índice", get: (c) => c.benchmark?.diff ?? null, wide: true },
+];
+const PAGE = 25;
+
+export default function ClosedList({ closed, openRealized, currency, benchmark, portfolioId }: {
+  closed: ClosedPosition[]; openRealized: OpenRealized[]; currency: string; benchmark: string; portfolioId: string;
+}) {
+  const [year, setYear] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [tsort, setTsort] = useState<{ k: Col; desc: boolean }>({ k: "end", desc: true });
+  const [limit, setLimit] = useState(PAGE);
+  const years = useMemo(() => summarize(closed).years, [closed]);
+  const list = useMemo(() => (year == null ? closed : closed.filter((c) => c.end.startsWith(String(year)))), [closed, year]);
+  const s = useMemo(() => summarize(list), [list]);
+  const key = (c: ClosedPosition) => `${c.symbol}|${c.end}`;
+  const tableRows = useMemo(() => {
+    const get = COLS.find((c) => c.k === tsort.k)!.get;
+    return [...list].sort((a, b) => {
+      const x = get(a), y = get(b);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      const d = typeof x === "string" ? x.localeCompare(String(y)) : x - (y as number);
+      return tsort.desc ? -d : d;
+    });
+  }, [list, tsort]);
+  const base = `/carteras/${portfolioId}`;
+
+  if (!closed.length && !openRealized.length) {
+    return (
+      <div className="card empty stack-sm">
+        <span>Todavía no cerraste ninguna posición.</span>
+        <span className="small muted">Cuando vendas todo lo que tenés de un activo, va a aparecer acá con cuánto ganaste o perdiste y cuánto tiempo lo tuviste.</span>
+      </div>
+    );
+  }
+
+  const withBench = list.filter((c) => c.benchmark);
+  return (
+    <>
+      {years.length > 1 && (
+        <div className="chips" role="group" aria-label="Año de la venta">
+          <button type="button" className="chip" aria-pressed={year == null} onClick={() => setYear(null)}>Todo</button>
+          {years.map((y) => <button key={y} type="button" className="chip" aria-pressed={year === y} onClick={() => setYear(year === y ? null : y)}>{y}</button>)}
+        </div>
+      )}
+
+      {list.length > 0 && (
+        <section className="card stack" aria-label="Resumen de lo realizado">
+          <div className="row" style={{ alignItems: "flex-start" }}>
+            <div className="stack-sm" style={{ gap: 2 }}>
+              <span className="xs muted" style={{ letterSpacing: ".04em", textTransform: "uppercase" }}>Resultado realizado{year ? ` ${year}` : ""}</span>
+              <span className={`big ${tone(s.result)}`} style={{ fontSize: 30 }}>{moneySigned(s.result, currency)}</span>
+              <span className="small muted">
+                {s.known} {s.known === 1 ? "posición cerrada" : "posiciones cerradas"}
+                {s.known > 0 && <> · <span className="pos">{s.wins} con ganancia</span> · <span className="neg">{s.losses} con pérdida</span></>}
+                {s.unknown > 0 && <> · {s.unknown} sin costo conocido</>}
+              </span>
+            </div>
+          </div>
+          <div className="grid3 closed-kpis">
+            <Mini label="Mejor" value={s.best ? `${s.best.symbol} ${moneySigned(s.best.result, currency)}` : "—"} t={s.best?.result} />
+            <Mini label="Peor" value={s.worst ? `${s.worst.symbol} ${moneySigned(s.worst.result, currency)}` : "—"} t={s.worst?.result} />
+            <Mini label="Tenencia promedio" value={s.avgDays != null ? holdingLabel(s.avgDays) : "—"} />
+            <Mini label="Cobrado mientras tanto" value={moneySigned(s.income, currency)} t={s.income} sub="dividendos, cupones" />
+            <Mini label="Comisiones" value={s.fees ? money(s.fees, currency) : "—"} />
+            <Mini label={`Vs ${benchmark}`} value={s.benchmarkDiff != null ? moneySigned(s.benchmarkDiff, currency) : "—"} t={s.benchmarkDiff} sub={withBench.length && withBench.length < list.length ? `en ${withBench.length} de ${list.length}` : "el mismo dinero, el mismo tiempo"} />
+          </div>
+        </section>
+      )}
+
+      {/* Compu: tabla */}
+      {list.length > 0 && (
+        <div className="card table-wrap pos-table" style={{ padding: 0 }}>
+          <table className="table">
+            <thead>
+              <tr>
+                {COLS.map((c) => (
+                  <th key={c.k} className={c.wide ? "wide-only" : undefined} aria-sort={tsort.k === c.k ? (tsort.desc ? "descending" : "ascending") : undefined}>
+                    <button type="button" className="th-sort" onClick={() => setTsort({ k: c.k, desc: tsort.k === c.k ? !tsort.desc : c.k !== "symbol" })}>
+                      {c.label}<span aria-hidden="true" className="th-arrow">{tsort.k === c.k ? (tsort.desc ? "↓" : "↑") : ""}</span>
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.slice(0, limit).map((c) => (
+                <Fragment key={key(c)}>
+                  <tr className={`pos-row${open === key(c) ? " open" : ""}`} onClick={() => setOpen(open === key(c) ? null : key(c))}>
+                    <td>
+                      <button type="button" className="pos-name" aria-expanded={open === key(c)} onClick={(e) => { e.stopPropagation(); setOpen(open === key(c) ? null : key(c)); }}>
+                        <i className="dot" style={{ background: colorFor(c.assetType) }} title={ASSET_TYPE_LABEL[c.assetType]} />
+                        <span className="stack-sm" style={{ gap: 1, minWidth: 0 }}>
+                          <b>{c.symbol}</b>
+                          <span className="xs muted ellipsis pos-sub">{c.name ?? ASSET_TYPE_LABEL[c.assetType]}</span>
+                        </span>
+                      </button>
+                    </td>
+                    <td><span className="stack-sm" style={{ gap: 1, alignItems: "flex-end" }}><span>{date(c.start)} → {date(c.end)}</span>{c.inferred && <span className="xs muted">según el corte</span>}</span></td>
+                    <td>{holdingLabel(c.days)}</td>
+                    <td>{c.cost != null ? money(c.cost, currency) : <span className="muted">desconocido</span>}</td>
+                    <td>{c.transferredOut ? <span className="muted">transferida</span> : money(c.proceeds, currency)}</td>
+                    <td className="wide-only">{c.income ? moneySigned(c.income, currency) : "—"}</td>
+                    <td className={`strong ${tone(c.result)}`}>{c.result != null ? moneySigned(c.result, currency) : "—"}</td>
+                    <td className={tone(c.result)}>{c.returnPct != null ? pct(c.returnPct) : "—"}</td>
+                    <td className={`wide-only ${tone(c.annualizedPct)}`}>{c.annualizedPct != null && c.days >= 30 ? `${pct(c.annualizedPct)}` : "—"}</td>
+                    <td className={`wide-only ${tone(c.benchmark?.diff)}`}>{c.benchmark ? moneySigned(c.benchmark.diff, currency) : "—"}</td>
+                  </tr>
+                  {open === key(c) && (
+                    <tr className="pos-detail-row"><td colSpan={COLS.length}><Detail c={c} currency={currency} benchmark={benchmark} base={base} /></td></tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+            {list.length > 1 && (
+              <tfoot>
+                <tr>
+                  <td className="strong">Total · {list.length} posiciones</td>
+                  <td /><td />
+                  <td>{money(list.reduce((a, c) => a + (c.cost ?? 0), 0), currency)}</td>
+                  <td>{money(list.reduce((a, c) => a + c.proceeds, 0), currency)}</td>
+                  <td className="wide-only">{moneySigned(s.income, currency)}</td>
+                  <td className={`strong ${tone(s.result)}`}>{moneySigned(s.result, currency)}</td>
+                  <td /><td className="wide-only" />
+                  <td className={`wide-only ${tone(s.benchmarkDiff)}`}>{s.benchmarkDiff != null ? moneySigned(s.benchmarkDiff, currency) : "—"}</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      )}
+
+      {/* Celular: tarjetas */}
+      <div className="stack cards-grid pos-cards" style={{ gap: 10 }}>
+        {tableRows.slice(0, limit).map((c) => (
+          <article key={key(c)} className={`card stack-sm${open === key(c) ? " selected" : ""}`} style={{ padding: "14px 16px" }}>
+            <button type="button" onClick={() => setOpen(open === key(c) ? null : key(c))} aria-expanded={open === key(c)}
+              style={{ all: "unset", cursor: "pointer", display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
+              <div className="row" style={{ alignItems: "flex-start" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                  <i className="dot" style={{ background: colorFor(c.assetType) }} />
+                  <span className="stack-sm" style={{ gap: 1, minWidth: 0 }}>
+                    <b style={{ fontFamily: "var(--display)", fontSize: 15 }}>{c.symbol}</b>
+                    <span className="xs muted ellipsis">{c.name ?? ASSET_TYPE_LABEL[c.assetType]}</span>
+                  </span>
+                </span>
+                <span className="stack-sm" style={{ gap: 1, alignItems: "flex-end", flex: "none" }}>
+                  <span className={`strong ${tone(c.result)}`}>{c.result != null ? moneySigned(c.result, currency) : c.transferredOut ? "Transferida" : "Sin costo"}</span>
+                  <span className={`xs ${tone(c.result)}`}>{c.returnPct != null ? pct(c.returnPct) : c.cost == null ? "costo desconocido" : ""}</span>
+                </span>
+              </div>
+              <span className="xs muted">{date(c.start)} → {date(c.end)} · {holdingLabel(c.days)}{c.inferred ? " · según el corte" : ""}</span>
+            </button>
+            {open === key(c) && <Detail c={c} currency={currency} benchmark={benchmark} base={base} />}
+          </article>
+        ))}
+      </div>
+      {list.length > limit && (
+        <button type="button" className="btn block" onClick={() => setLimit(limit + PAGE)}>Ver {Math.min(PAGE, list.length - limit)} más</button>
+      )}
+
+      {openRealized.length > 0 && (
+        <section className="card stack-sm" aria-label="Ventas parciales">
+          <h2 className="h2" style={{ margin: 0 }}>Ventas parciales de posiciones abiertas</h2>
+          <p className="small muted" style={{ margin: 0 }}>Vendiste una parte y seguís teniendo el resto. Lo realizado hasta ahora:</p>
+          {openRealized.map((o) => (
+            <Link key={o.symbol} href={`${base}/posiciones?ver=${encodeURIComponent(o.symbol)}`} className="kv tap" style={{ textDecoration: "none", color: "inherit" }}>
+              <span><b>{o.symbol}</b> <span className="xs muted">· {o.sales.length} {o.sales.length === 1 ? "venta" : "ventas"}</span></span>
+              <span className={`strong ${tone(o.result)}`}>{o.result != null ? moneySigned(o.result, currency) : <span className="muted xs">sin cantidades, no se puede calcular</span>}</span>
+            </Link>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}
+
+function Mini({ label, value, t, sub }: { label: string; value: string; t?: number | null; sub?: string }) {
+  return (
+    <div className="stack-sm" style={{ gap: 2 }}>
+      <span className="xs muted">{label}</span>
+      <span className={`strong ${tone(t)}`} style={{ fontSize: 14 }}>{value}</span>
+      {sub && <span className="xs muted">{sub}</span>}
+    </div>
+  );
+}
+
+function Detail({ c, currency, benchmark, base }: { c: ClosedPosition; currency: string; benchmark: string; base: string }) {
+  const net = c.result != null ? c.result + c.withholding : null;
+  return (
+    <div className="stack-sm closed-detail" style={{ paddingTop: 6 }}>
+      <div className="closed-detail-grid">
+        <div>
+          <KV k={`Compras (${c.buys})`} v={c.cost != null ? money(c.cost, currency) : "Costo desconocido"} />
+          <KV k={`Ventas (${c.sales.length})${c.quantity ? ` · ${qty(c.quantity)}` : ""}`} v={c.transferredOut ? "Transferida a otra cuenta" : money(c.proceeds, currency)} />
+          {c.income !== 0 && <KV k="Cobrado (dividendos, cupones)" v={moneySigned(c.income, currency)} cls={tone(c.income)} />}
+          {c.fees !== 0 && <KV k="Comisiones" v={money(c.fees, currency)} />}
+          <KV k="Resultado" v={c.result != null ? `${moneySigned(c.result, currency)} (${pct(c.returnPct)})` : "—"} cls={tone(c.result)} total />
+          {c.withholding !== 0 && <KV k="Retenciones de impuestos" v={moneySigned(c.withholding, currency)} cls={tone(c.withholding)} />}
+          {c.withholding !== 0 && net != null && <KV k="Neto en el bolsillo" v={moneySigned(net, currency)} cls={tone(net)} total />}
+        </div>
+        <div>
+          <KV k="Tenencia" v={`${holdingLabel(c.days)} (${c.days} días)`} />
+          {c.annualizedPct != null && c.days >= 30 && <KV k="Rendimiento anualizado" v={`${pct(c.annualizedPct)} por año`} cls={tone(c.annualizedPct)} />}
+          {c.benchmark && <KV k={`El mismo dinero en ${benchmark}`} v={`${moneySigned(c.benchmark.result, currency)} → ${moneySigned(c.benchmark.diff, currency)} ${c.benchmark.diff >= 0 ? "mejor" : "peor"}`} cls={tone(c.benchmark.diff)} />}
+          {c.sales.length > 1 && (
+            <div className="stack-sm" style={{ paddingTop: 8 }}>
+              <span className="xs muted">Cada venta</span>
+              {c.sales.map((s, i) => (
+                <div key={i} className="row small" style={{ gap: 8 }}>
+                  <span className="muted">{date(s.date)}{s.quantity ? ` · ${qty(s.quantity)}` : ""}</span>
+                  <span>{money(s.proceeds, currency)}{s.result != null && <span className={`xs ${tone(s.result)}`}> ({moneySigned(s.result, currency)})</span>}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      {c.costUnknown && <p className="xs" style={{ margin: 0, color: "var(--warn-text)" }}>Parte de lo vendido se compró antes del historial cargado y no se conoce su costo, así que el resultado no se puede calcular.</p>}
+      {c.inferred && <p className="xs muted" style={{ margin: 0 }}>El broker no informa cantidades: el cierre se dedujo del corte siguiente, donde el activo ya no figura.</p>}
+      <Link href={`${base}/movimientos?ticker=${encodeURIComponent(c.symbol)}`} className="small" style={{ alignSelf: "flex-start" }}>Ver los movimientos de {c.symbol} →</Link>
+    </div>
+  );
+}
+
+function KV({ k, v, cls = "", total }: { k: string; v: string; cls?: string; total?: boolean }) {
+  return <div className={`kv${total ? " total" : ""}`}><span>{k}</span><span className={cls}>{v}</span></div>;
+}
