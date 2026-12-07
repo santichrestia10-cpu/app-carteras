@@ -103,7 +103,7 @@ export default function TaxCard({ portfolioId, sales, year, initialProfile, curr
                   Las ventas gravadas de fuente {c.source} cerraron el año con pérdida neta de {money(-c.amount, currency)}: es un quebranto que se puede descontar de ganancias de la misma fuente en los próximos 5 años.
                 </p>
               ))}
-              {e.unknown > 0 && <p className="xs muted" style={{ margin: 0 }}>{e.unknown} {e.unknown === 1 ? "venta no entra" : "ventas no entran"} en el cálculo por no tener costo conocido.</p>}
+              {e.unknown > 0 && <p className="xs muted" style={{ margin: 0 }}>{e.unknown} {e.unknown === 1 ? "venta no entra" : "ventas no entran"} en el cálculo porque no se conoce su resultado (sin costo o sin cantidades).</p>}
               {e.income !== 0 && <p className="xs muted" style={{ margin: 0 }}>Aparte, en {year} cobraste {moneySigned(e.income, currency)} de dividendos e intereses: los del exterior van a la escala general (hasta 35 %), los dividendos argentinos pagan 7 % y los intereses de bonos están exentos.</p>}
               {ideas.length > 0 && (
                 <div className="stack-sm" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>

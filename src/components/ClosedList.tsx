@@ -132,7 +132,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                         </span>
                       </button>
                     </td>
-                    <td><span className="stack-sm" style={{ gap: 1, alignItems: "flex-end" }}><span>{date(c.start)} → {date(c.end)}</span>{c.inferred && <span className="xs muted">según el corte</span>}</span></td>
+                    <td>{date(c.start)} → {date(c.end)}</td>
                     <td>{holdingLabel(c.days)}</td>
                     <td>{c.cost != null ? fmt(c.cost, currency) : <span className="muted">desconocido</span>}</td>
                     <td>{c.transferredOut ? <span className="muted">transferida</span> : fmt(c.proceeds, currency)}</td>
@@ -188,7 +188,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                   {c.returnPct != null && <span className={`xs ${tone(c.result)}`}>{pct(c.returnPct)}</span>}
                 </span>
               </div>
-              <span className="xs muted">{date(c.start)} → {date(c.end)} · {holdingLabel(c.days)}{c.inferred ? " · según el corte" : ""}</span>
+              <span className="xs muted">{date(c.start)} → {date(c.end)} · {holdingLabel(c.days)}</span>
             </button>
             {open === key(c) && <Detail c={c} currency={currency} benchmark={benchmark} base={base} portfolioId={portfolioId} />}
           </article>
