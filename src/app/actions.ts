@@ -222,3 +222,22 @@ export async function setTaxProfile(portfolioId: string, profile: string): Promi
   revalidatePath(`/carteras/${portfolioId}/cerradas`);
   return { ok: true };
 }
+
+/**
+ * Costo de compra de lo que ya se tenía antes del historial cargado (para una posición cerrada
+ * sin costo conocido). Se guarda como una transferencia recibida con precio, sin tocar el efectivo.
+ */
+export async function setOpeningCost(portfolioId: string, input: { symbol: string; date: string; quantity: number; cost: number }): Promise<FormState> {
+  const symbol = input.symbol.trim().toUpperCase();
+  if (!symbol || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { error: "Faltan el activo o la fecha." };
+  if (!(input.quantity > 0) || !(input.cost >= 0)) return { error: "Indicá la cantidad y lo que pagaste en total." };
+  const row: Transaction = {
+    date: input.date, type: "transfer_in", symbol, quantity: input.quantity, price: input.cost / input.quantity, fees: null, amount: null, currency: null,
+    description: "Costo de compra cargado a mano (tenencia anterior al historial)",
+  };
+  const supabase = await createClient();
+  const { error } = await supabase.from("transactions").insert({ portfolio_id: portfolioId, ...row, dedupe_key: txKey(row) + "|manual|" + Date.now() });
+  if (error) return { error: "No se pudo guardar. Probá de nuevo en un rato." };
+  revalidatePath(`/carteras/${portfolioId}`, "layout");
+  return { ok: true };
+}

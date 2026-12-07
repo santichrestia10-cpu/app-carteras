@@ -13,6 +13,8 @@ const EPS = 1e-6;
 const DAY = 86400_000;
 /** Transferencias recibidas que son ingresos en especie (rendimientos, airdrops): costo cero. */
 const IN_KIND = /rendimiento|airdrop|premio|regalo|distribuci|recompensa|reward|staking|launchpool/i;
+/** Costo cargado a mano por el usuario (reemplaza al lote inicial del corte). */
+export const MANUAL_COST = /cargado a mano/i;
 
 export interface Sale {
   date: string;
@@ -166,7 +168,8 @@ export function closedPositions(input: ClosedInput): ClosedResult {
     const firstTrade = txs.find((t) => t.type === "buy" || t.type === "transfer_in")?.date ?? null;
     // Lo que ya se tenía antes del historial: el primer corte que lo lista es el lote inicial.
     const opening = snaps.find((s) => s.holdings.some((h) => h.symbol === symbol && h.assetType !== "cash" && h.quantity > EPS));
-    if (opening && (!firstTrade || opening.asOf < firstTrade)) {
+    const manual = txs.some((t) => t.type === "transfer_in" && MANUAL_COST.test(t.description ?? ""));
+    if (opening && !manual && (!firstTrade || opening.asOf < firstTrade)) {
       const h = opening.holdings.find((x) => x.symbol === symbol)!;
       ep = newEpisode(opening.asOf);
       ep.lots.push({ date: opening.asOf, quantity: h.quantity, cost: h.costBasis ?? null });

@@ -6,7 +6,8 @@ import { holdingLabel, summarize, type ClosedPosition, type OpenRealized } from 
 import { date, money, moneySigned, pct, qty, tone } from "@/lib/format";
 import { colorFor } from "./colors";
 import TaxCard from "./TaxCard";
-import type { SaleForTax, TaxProfile } from "@/lib/tax";
+import type { LossCandidate, SaleForTax, TaxProfile } from "@/lib/tax";
+import OpeningCostForm from "./OpeningCostForm";
 import { Download } from "./icons";
 
 type Col = "symbol" | "end" | "days" | "cost" | "proceeds" | "result" | "annual" | "bench";
@@ -21,12 +22,13 @@ const COLS: { k: Col; label: string; get: (c: ClosedPosition) => number | string
   { k: "bench", label: "Vs índice", get: (c) => c.benchmark?.diff ?? null, wide: true },
 ];
 const PAGE = 25;
+const dayBefore = (d: string) => new Date(Date.parse(d) - 86400_000).toISOString().slice(0, 10);
 /** Nombre del activo o su tipo; nada si no se sabe. */
 const sub = (c: ClosedPosition) => c.name ?? (c.assetType !== "other" ? ASSET_TYPE_LABEL[c.assetType] : "");
 
-export default function ClosedList({ closed, openRealized, currency, benchmark, portfolioId, initialOpen = null, taxSales, taxProfile, incomeByYear }: {
+export default function ClosedList({ closed, openRealized, currency, benchmark, portfolioId, initialOpen = null, taxSales, taxProfile, incomeByYear, candidates = [] }: {
   closed: ClosedPosition[]; openRealized: OpenRealized[]; currency: string; benchmark: string; portfolioId: string; initialOpen?: string | null;
-  taxSales: SaleForTax[]; taxProfile: TaxProfile; incomeByYear: Record<string, number>;
+  taxSales: SaleForTax[]; taxProfile: TaxProfile; incomeByYear: Record<string, number>; candidates?: LossCandidate[];
 }) {
   const [year, setYear] = useState<number | null>(null);
   const first = initialOpen ? closed.find((c) => c.symbol === initialOpen) : null;
@@ -84,8 +86,8 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
             </a>
           </div>
           <div className="grid2 closed-kpis">
-            <Mini label="Mejor" value={s.best ? `${s.best.symbol} ${moneySigned(s.best.result, currency)}` : "—"} t={s.best?.result} />
-            <Mini label="Peor" value={s.worst ? `${s.worst.symbol} ${moneySigned(s.worst.result, currency)}` : "—"} t={s.worst?.result} />
+            <Mini label="Mejor" value={s.best && s.best.result! > 0 ? `${s.best.symbol} ${moneySigned(s.best.result, currency)}` : "—"} t={s.best && s.best.result! > 0 ? s.best.result : null} />
+            <Mini label="Peor" value={s.worst && s.worst.result! < 0 ? `${s.worst.symbol} ${moneySigned(s.worst.result, currency)}` : "—"} t={s.worst && s.worst.result! < 0 ? s.worst.result : null} />
             <Mini label="Tenencia promedio" value={s.avgDays != null ? holdingLabel(s.avgDays) : "—"} />
             <Mini label="Cobrado mientras tanto" value={moneySigned(s.income, currency)} t={s.income} sub="dividendos, cupones" />
             <Mini label="Comisiones" value={s.fees ? money(s.fees, currency) : "—"} />
@@ -135,7 +137,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                     <td className={`wide-only ${tone(c.benchmark?.diff)}`}>{c.benchmark ? moneySigned(c.benchmark.diff, currency) : "—"}</td>
                   </tr>
                   {open === key(c) && (
-                    <tr className="pos-detail-row"><td colSpan={COLS.length}><Detail c={c} currency={currency} benchmark={benchmark} base={base} /></td></tr>
+                    <tr className="pos-detail-row"><td colSpan={COLS.length}><Detail c={c} currency={currency} benchmark={benchmark} base={base} portfolioId={portfolioId} /></td></tr>
                   )}
                 </Fragment>
               ))}
@@ -180,7 +182,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
               </div>
               <span className="xs muted">{date(c.start)} → {date(c.end)} · {holdingLabel(c.days)}{c.inferred ? " · según el corte" : ""}</span>
             </button>
-            {open === key(c) && <Detail c={c} currency={currency} benchmark={benchmark} base={base} />}
+            {open === key(c) && <Detail c={c} currency={currency} benchmark={benchmark} base={base} portfolioId={portfolioId} />}
           </article>
         ))}
       </div>
@@ -189,7 +191,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
       )}
 
       {(year ?? years[0]) != null && (
-        <TaxCard portfolioId={portfolioId} sales={taxSales} year={year ?? years[0]} initialProfile={taxProfile} currency={currency} income={incomeByYear[String(year ?? years[0])] ?? 0} />
+        <TaxCard portfolioId={portfolioId} sales={taxSales} year={year ?? years[0]} initialProfile={taxProfile} currency={currency} income={incomeByYear[String(year ?? years[0])] ?? 0} candidates={candidates} />
       )}
 
       {openRealized.length > 0 && (
@@ -218,7 +220,7 @@ function Mini({ label, value, t, sub }: { label: string; value: string; t?: numb
   );
 }
 
-function Detail({ c, currency, benchmark, base }: { c: ClosedPosition; currency: string; benchmark: string; base: string }) {
+function Detail({ c, currency, benchmark, base, portfolioId }: { c: ClosedPosition; currency: string; benchmark: string; base: string; portfolioId: string }) {
   const net = c.result != null ? c.result + c.withholding : null;
   return (
     <div className="stack-sm closed-detail" style={{ paddingTop: 6 }}>
@@ -249,7 +251,12 @@ function Detail({ c, currency, benchmark, base }: { c: ClosedPosition; currency:
           )}
         </div>
       </div>
-      {c.costUnknown && <p className="xs" style={{ margin: 0, color: "var(--warn-text)" }}>Parte de lo vendido se compró antes del historial cargado y no se conoce su costo, así que el resultado no se puede calcular.</p>}
+      {c.costUnknown && (
+        <div className="stack-sm" style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: 12 }}>
+          <p className="xs" style={{ margin: 0, color: "var(--warn-text)" }}>Parte de lo vendido se compró antes del historial cargado y no se conoce su costo. Si sabés cuánto pagaste, cargalo y el resultado se calcula solo.</p>
+          <OpeningCostForm portfolioId={portfolioId} symbol={c.symbol} defaultDate={dayBefore(c.start)} maxDate={c.sales[0]?.date ?? c.end} defaultQuantity={c.quantity} currency={currency} />
+        </div>
+      )}
       {c.inferred && <p className="xs muted" style={{ margin: 0 }}>El broker no informa cantidades: el cierre se dedujo del corte siguiente, donde el activo ya no figura.</p>}
       <Link href={`${base}/movimientos?ticker=${encodeURIComponent(c.symbol)}`} className="small" style={{ alignSelf: "flex-start" }}>Ver los movimientos de {c.symbol} →</Link>
     </div>

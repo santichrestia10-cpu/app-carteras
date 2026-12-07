@@ -148,3 +148,27 @@ export function estimateTax(sales: SaleForTax[], year: number, profile: TaxProfi
   const total = profile === "persona_ar" ? lines.reduce((a, l) => a + (l.tax ?? 0), 0) : 0;
   return { year, profile, lines, total, carryover, unknown, income };
 }
+
+export interface LossCandidate { symbol: string; pnl: number; cls: TaxClass }
+export interface HarvestIdea { symbol: string; pnl: number; offsets: number; saves: number }
+
+/**
+ * Posiciones abiertas con pérdida que, vendidas este año, descontarían de la ganancia gravada
+ * de la misma fuente. Solo tiene sentido si hay ganancia gravada que compensar.
+ */
+export function harvestIdeas(e: TaxEstimate, candidates: LossCandidate[]): HarvestIdea[] {
+  if (e.profile !== "persona_ar") return [];
+  const out: HarvestIdea[] = [];
+  for (const source of ["argentina", "extranjera"] as const) {
+    let remaining = e.lines.filter((l) => l.rule.source === source && l.rule.status === "gravado").reduce((a, l) => a + l.net, 0);
+    if (remaining <= 0) continue;
+    const list = candidates.filter((c) => c.pnl < 0 && RULES[c.cls].source === source && RULES[c.cls].status === "gravado").sort((a, b) => a.pnl - b.pnl);
+    for (const c of list) {
+      if (remaining <= 0) break;
+      const offsets = Math.min(-c.pnl, remaining);
+      remaining -= offsets;
+      out.push({ symbol: c.symbol, pnl: c.pnl, offsets, saves: offsets * (RULES[c.cls].rate ?? 0) });
+    }
+  }
+  return out.sort((a, b) => b.saves - a.saves);
+}
