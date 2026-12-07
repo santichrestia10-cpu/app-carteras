@@ -503,6 +503,8 @@ th[aria-sort] .th-sort { color: var(--ink); font-weight: 600; }
 .closed-detail-grid { display: grid; grid-template-columns: 1fr; gap: 0 28px; }
 @media (min-width: 1024px) {
   .closed-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .closed-table .table { font-size: 12.5px; }
+  .closed-table .table th, .closed-table .table td { padding: 9px 7px; }
   .closed-detail-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .closed-detail .kv { font-size: 13.5px; }
 }

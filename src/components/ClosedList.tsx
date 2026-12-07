@@ -13,10 +13,10 @@ import { Download } from "./icons";
 type Col = "symbol" | "end" | "days" | "cost" | "proceeds" | "result" | "annual" | "bench";
 const COLS: { k: Col; label: string; get: (c: ClosedPosition) => number | string | null; wide?: boolean }[] = [
   { k: "symbol", label: "Activo", get: (c) => c.symbol },
-  { k: "end", label: "Comprado → vendido", get: (c) => c.end },
+  { k: "end", label: "Vendido el", get: (c) => c.end },
   { k: "days", label: "Tenencia", get: (c) => c.days },
   { k: "cost", label: "Costo", get: (c) => c.cost },
-  { k: "proceeds", label: "Vendido", get: (c) => c.proceeds },
+  { k: "proceeds", label: "Venta", get: (c) => c.proceeds },
   { k: "result", label: "Resultado", get: (c) => c.result },
   { k: "annual", label: "Anualizado", get: (c) => c.annualizedPct, wide: true },
   { k: "bench", label: "Vs índice", get: (c) => c.benchmark?.diff ?? null, wide: true },
@@ -106,7 +106,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
 
       {/* Compu: tabla */}
       {list.length > 0 && (
-        <div className="card table-wrap pos-table" style={{ padding: 0 }}>
+        <div className="card table-wrap pos-table closed-table" style={{ padding: 0 }}>
           <table className="table">
             <thead>
               <tr>
@@ -132,7 +132,7 @@ export default function ClosedList({ closed, openRealized, currency, benchmark, 
                         </span>
                       </button>
                     </td>
-                    <td>{date(c.start)} → {date(c.end)}</td>
+                    <td><span className="stack-sm" style={{ gap: 0, alignItems: "flex-end" }}><span className="xs muted">{date(c.start)} →</span><span>{date(c.end)}</span></span></td>
                     <td>{holdingLabel(c.days)}</td>
                     <td>{c.cost != null ? fmt(c.cost, currency) : <span className="muted">desconocido</span>}</td>
                     <td>{c.transferredOut ? <span className="muted">transferida</span> : fmt(c.proceeds, currency)}</td>
@@ -248,8 +248,8 @@ function Detail({ c, currency, benchmark, base, portfolioId }: { c: ClosedPositi
           {c.income !== 0 && <KV k="Cobrado (dividendos, cupones)" v={fmtSigned(c.income, currency)} cls={tone(c.income)} />}
           {c.fees !== 0 && <KV k="Comisiones" v={fmt(c.fees, currency)} />}
           <KV k="Resultado" v={c.result != null ? `${fmtSigned(c.result, currency)}${c.returnPct != null ? ` (${pct(c.returnPct)})` : ""}` : "—"} cls={tone(c.result)} total />
-          {c.withholding !== 0 && <KV k="Retenciones de impuestos" v={moneySigned(c.withholding, currency)} cls={tone(c.withholding)} />}
-          {c.withholding !== 0 && net != null && <KV k="Neto en el bolsillo" v={moneySigned(net, currency)} cls={tone(net)} total />}
+          {Math.abs(c.withholding) >= 0.005 && <KV k="Retenciones de impuestos" v={fmtSigned(c.withholding, currency)} cls={tone(c.withholding)} />}
+          {Math.abs(c.withholding) >= 0.5 && net != null && <KV k="Neto en el bolsillo" v={fmtSigned(net, currency)} cls={tone(net)} total />}
         </div>
         <div>
           <KV k="Tenencia" v={c.days >= 31 ? `${holdingLabel(c.days)} (${c.days} días)` : holdingLabel(c.days)} />
