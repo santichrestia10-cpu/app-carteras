@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { readInviuMovements, readInviuStatement } from "../src/lib/import/inviu";
 import { parseDocument } from "../src/lib/import/pipeline";
+import { alreadyStored } from "../src/lib/import/dedupe";
 
 const PDF = `ALyC Integral, N° 205, ACyD de FCI, Nº 17 y ACyDI Nº 121 de la CNV
 Tte. Gral. Juan D. Perón 430 Piso 22 C1038AAF Buenos Aires
@@ -242,5 +243,21 @@ describe.skipIf(!existsSync(`${DIR}/voucher.pdf`))("estado de cuenta real de Inv
     expect(m.data.transactions.length).toBeGreaterThan(500);
     expect(m.data.transactions.filter((t) => t.type === "other")).toEqual([]);
     expect(m.data.transactions.filter((t) => (t.type === "buy" || t.type === "sell") && !t.quantity)).toEqual([]);
+  });
+});
+
+describe("estado de cuenta sobre una cartera cargada con el comprobante de movimientos", () => {
+  it("no duplica lo que el comprobante escribió con otro detalle", () => {
+    const stored = readInviuMovements(`Información de Movimientos: desde 01/01/2024 hasta 27/11/2026
+Operación Concertación Liquidación Descripción Monto
+Retención 26/07/2024 26/07/2024 Amortización / T2X4 ARS 5.569,94
+Retención 17/04/2024 17/04/2024 Movimientos Manuales Genéricos - Retención Impositiva BYMA ARS -52,03
+Venta 30/10/2025 30/10/2025 Boleto / 2535418 / VENTA / 0 / PAMP / $ ARS
+771.080,58
+Ingreso dividendo 17/04/2024 17/04/2024 Dividendo en efectivo / BYMA ARS 232,23`, "c.pdf")!.data.transactions;
+    const fresh = readInviuStatement(STATEMENT, "v.pdf")!.data.transactions;
+    const dup = alreadyStored(fresh, stored);
+    const got = [...dup].map((t) => `${t.type} ${t.symbol} ${t.amount}`).sort();
+    expect(got).toEqual(["dividend BYMA 232.23", "sell PAMP 771080.58", "sell T2X4 5569.94", "tax BYMA -52.03"]);
   });
 });

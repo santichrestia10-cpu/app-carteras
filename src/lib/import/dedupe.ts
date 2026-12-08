@@ -72,8 +72,21 @@ export function alreadyStored(fresh: Transaction[], existing: Transaction[]): Se
     const prev = known.get(key);
     if (prev && same(rows, prev)) rows.forEach((t) => out.add(t));
   }
+  // El mismo cobro o cargo con otro detalle (otro reporte del mismo broker lo escribe distinto):
+  // igual día, moneda e importe exacto, y un tipo equivalente. Cada fila guardada se usa una sola vez.
+  const used = new Set<Transaction>();
+  const byDay = new Map<string, Transaction[]>();
+  for (const e of existing) if (e.amount) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e]);
+  for (const t of fresh) {
+    if (out.has(t) || !t.amount) continue;
+    const match = (byDay.get(t.date) ?? []).find((e) => !used.has(e) && (e.currency ?? "USD") === (t.currency ?? "USD") && Math.abs(e.amount! - t.amount!) < 0.005 && equivalent(e.type, t.type));
+    if (match) { used.add(match); out.add(t); }
+  }
   return out;
 }
+
+const EQUIV: string[][] = [["sell", "capital_return"], ["tax", "fee"], ["dividend", "interest", "capital_return"], ["deposit", "transfer_in"], ["withdrawal", "transfer_out"]];
+const equivalent = (a: Transaction["type"], b: Transaction["type"]) => a === b || EQUIV.some((g) => g.includes(a) && g.includes(b));
 
 /**
  * Traspasos internos: una salida y una entrada de efectivo por el mismo importe el
