@@ -12,6 +12,7 @@ import { guessPlatform, parseSheets, quality } from "./tabular";
 export { chunkText };
 import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./dedupe";
 import { readMercadoPagoReport } from "./mercadoPago";
+import { selfCheck } from "./check";
 import { readBinanceLedger, readBinanceStatement, STABLE } from "./binance";
 import { readInviuMovements, readInviuStatement } from "./inviu";
 import { byDateThenInflows } from "../reconcile";
@@ -66,11 +67,15 @@ export async function parseDocument(file: UploadedFile, opts: ReadOpts = {}): Pr
   }
   doc = cleanUp(fixFutureDate(doc));
   const { data, dropped } = dropRepos(doc.data);
-  if (!dropped) return doc;
-  const note = !data.transactions.length && !data.holdings.length
-    ? "Solo tenía cauciones: no hay movimientos para guardar (su resultado ya está en el saldo de pesos de las tenencias)."
-    : `Se omitieron ${dropped} movimientos de cauciones: su resultado ya está en el saldo de pesos de las tenencias.`;
-  return { ...doc, data, warnings: [note, ...doc.warnings] };
+  if (dropped) {
+    const note = !data.transactions.length && !data.holdings.length
+      ? "Solo tenía cauciones: no hay movimientos para guardar (su resultado ya está en el saldo de pesos de las tenencias)."
+      : `Se omitieron ${dropped} movimientos de cauciones: su resultado ya está en el saldo de pesos de las tenencias.`;
+    doc = { ...doc, data, warnings: [note, ...doc.warnings] };
+  }
+  // Lo que leyó la IA tiene que cerrar consigo mismo; si no, se avisa como algo a revisar.
+  if (doc.method === "ai") doc = { ...doc, warnings: [...selfCheck(doc), ...doc.warnings] };
+  return doc;
 }
 
 /** Controles finales, iguales para cualquier lector: datos imposibles se corrigen o se avisan. */

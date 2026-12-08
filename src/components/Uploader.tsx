@@ -392,7 +392,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
           )}
 
           {!mixed && <>
-          {!nothing && <Verdict count={attention} summary={verdictSummary} />}
+          {!nothing && <Verdict count={attention} summary={verdictSummary} ai={ready?.documents.some((d) => d.method === "ai" && !d.failed) ?? false} />}
           {!orders && <section className="card stack">
             <h2 className="h2">Lo que encontramos</h2>
             <div className="stack-sm small" style={{ gap: 0 }}>
@@ -493,7 +493,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
 }
 
 /** Avisos de un archivo que piden algo al usuario. El resto son notas de cómo se leyó: van grises y plegadas. */
-const NEEDS_ACTION = /con dudas|indic[aá]la|no se encontr[oó] la fecha/i;
+const NEEDS_ACTION = /^Revis[aá]:|con dudas|indic[aá]la|no se encontr[oó] la fecha/i;
 export const needsAction = (w: string) => NEEDS_ACTION.test(w);
 
 function Warnings({ list }: { list: string[] }) {
@@ -517,12 +517,15 @@ function Warnings({ list }: { list: string[] }) {
  * Veredicto de la revisión, arriba de todo: si está todo bien, lo dice en una línea; si no,
  * cuántas cosas hay que mirar. Los ajustes que la app hizo sola no cuentan: son informativos.
  */
-function Verdict({ count, summary }: { count: number; summary: string }) {
+function Verdict({ count, summary, ai }: { count: number; summary: string; ai: boolean }) {
   if (count === 0) {
     return (
       <section className="verdict ok" role="status">
         <span className="verdict-icon" aria-hidden="true"><Check size={20} /></span>
-        <span className="stack-sm" style={{ gap: 2 }}><b>Todo cierra</b><span className="small">{summary}. Podés confirmar.</span></span>
+        <span className="stack-sm" style={{ gap: 2 }}>
+          <b>{ai ? "Cierra, pero se leyó con IA" : "Todo cierra"}</b>
+          <span className="small">{summary}. {ai ? "Compará algunas cifras con tu reporte (total, cantidades, aportes) antes de confirmar." : "Podés confirmar."}</span>
+        </span>
       </section>
     );
   }
