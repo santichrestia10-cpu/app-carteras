@@ -84,8 +84,9 @@ export const GUIDES: PlatformGuide[] = [
     portal: "https://www.inviu.com.ar/",
     files: [
       { role: "holdings", name: "Tenencias (Excel)", required: true, where: "Desde la web: Tenencias → Descargar. Ya trae los costos.", fileHint: "Tenencias-(cuenta)-(fecha).xlsx" },
-      { role: "history", name: "Comprobante de movimientos (PDF)", where: "Desde la web: Movimientos → rango de fechas → Descargar comprobante.", fileHint: "inviu-comprobante-movimientos-(fecha).pdf" },
+      { role: "history", name: "Comprobante de movimientos (PDF)", where: "Desde la web: Movimientos → elegí desde la apertura de la cuenta hasta hoy → Descargar comprobante. Se lee en segundos, sin IA, por largo que sea.", fileHint: "inviu-comprobante-movimientos-(fecha).pdf" },
     ],
+    note: "Inviu no informa cantidades en los movimientos: la app deduce qué vendiste completo comparando con las tenencias.",
   },
   {
     name: "Mercado Pago",
