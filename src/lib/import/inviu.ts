@@ -3,8 +3,7 @@
  *  - "Comprobante de movimientos" (PDF): el libro de caja de la cuenta. Cada fila es
  *    `Operación  Concertación  Liquidación  Descripción  Moneda  Monto`; el monto suele quedar en la
  *    línea siguiente. No trae cantidades ni precios: solo lo que entró y salió de la cuenta.
- *  - "Tenencias" (Excel): tenencias por tipo de activo, con cantidad, precio en pesos, costo promedio
- *    y el dólar MEP del día.
+ *  Las "Tenencias" (Excel) ya las lee bien el lector genérico de planillas (tabular.ts).
  *
  * Criterios:
  *  - Las cauciones colocadoras (prestar los pesos a un día) no son aportes ni retiros: la plata
@@ -13,8 +12,7 @@
  *  - Dividendos y rentas llegan en dos filas: la del cobro (USD) y un cargo chico en pesos (gastos),
  *    que se guarda como comisión del mismo activo.
  */
-import type { CanonicalImport, Holding, ParsedDocument, Transaction, AssetType } from "../model";
-import type { Sheet } from "./readers";
+import type { CanonicalImport, ParsedDocument, Transaction } from "../model";
 import { parseNumber } from "./normalize";
 
 const ROW = /^(\S.*?) (\d{2}\/\d{2}\/\d{4}) (\d{2}\/\d{2}\/\d{4}) (.*)$/;
@@ -117,59 +115,4 @@ export function readInviuMovements(text: string, fileName: string): ParsedDocume
   const period = text.match(/Informaci[oó]n de Movimientos: desde (\d{2}\/\d{2}\/\d{4}) hasta (\d{2}\/\d{2}\/\d{4})/);
   const data: CanonicalImport = { platform: "Inviu", accountName: null, currency: "ARS", asOf: period ? iso(period[2]) : null, holdings: [], transactions: tx, cash: null, fx: null };
   return { fileName, kind: "transactions", method: "tabular", data, warnings };
-}
-
-// ---------- Tenencias (Excel) ----------
-
-const TYPE: Record<string, AssetType> = { moneda: "cash", bonos: "bond", letras: "bond", "obligaciones negociables": "bond", on: "bond", acciones: "stock", cedear: "stock", cedears: "stock", fondos: "fund", fci: "fund", opciones: "option" };
-const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-const num = (v: unknown) => (typeof v === "number" ? v : parseNumber(v as string));
-
-export function isInviuHoldings(sheets: Sheet[]): boolean {
-  const rows = sheets[0]?.rows ?? [];
-  return rows.some((r) => r.some((c) => norm(c) === "tenencias en portfolio")) && rows.some((r) => norm(r[0]) === "ticker" && r.some((c) => norm(c) === "disponibles"));
-}
-
-export function readInviuHoldings(sheets: Sheet[], fileName: string): ParsedDocument | null {
-  if (!isInviuHoldings(sheets)) return null;
-  const rows = sheets[0].rows;
-  let asOf: string | null = null, mep: number | null = null, account: string | null = null;
-  for (const r of rows.slice(0, 12)) {
-    r.forEach((c, i) => {
-      const k = norm(c);
-      const v = r[i + 1];
-      if (k.startsWith("fecha de solicitud")) { const m = String(v ?? "").match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) asOf = `${m[3]}-${m[2]}-${m[1]}`; }
-      if (k.startsWith("tc usd mep")) mep = num(v);
-      if (k.startsWith("comitente")) account = String(v ?? "").trim() || null;
-    });
-  }
-  const holdings: Holding[] = [];
-  let type: AssetType = "other";
-  let cols: Record<string, number> | null = null;
-  const warnings: string[] = [];
-  for (const r of rows) {
-    const first = norm(r[0]);
-    const tm = first.match(/^tipo de activo:\s*(.+)$/);
-    if (tm) { type = TYPE[tm[1].trim()] ?? "other"; cols = null; if (!TYPE[tm[1].trim()]) warnings.push(`Tipo de activo "${tm[1].trim()}" desconocido: se cargó como "otros".`); continue; }
-    if (first === "ticker") { cols = {}; r.forEach((c, i) => { cols![norm(c)] = i; }); continue; }
-    if (!cols || !r[0] || /^subtotal|^total/.test(norm(r[1])) || /^total/.test(first)) continue;
-    const symbol = String(r[0]).trim();
-    const qty = (num(r[cols["cantidad"]]) ?? 0) || (num(r[cols["disponibles"]]) ?? 0) + (num(r[cols["garantia"]]) ?? 0);
-    if (!qty) continue;
-    const currency = String(r[cols["moneda"]] ?? "ARS").trim().toUpperCase();
-    const price = num(r[cols["precio actual"]]);
-    const ppc = num(r[cols["costo (ppc)"]]);
-    const name = String(r[cols["nombre"]] ?? "").trim() || null;
-    if (type === "cash") {
-      // Pesos y dólares disponibles: cada uno en su moneda.
-      const cur = symbol === "USD" ? "USD" : currency;
-      holdings.push({ symbol, name, assetType: "cash", quantity: qty, price: 1, marketValue: qty, costBasis: null, currency: cur });
-      continue;
-    }
-    holdings.push({ symbol, name, assetType: type, quantity: qty, price, marketValue: price != null ? qty * price : null, costBasis: ppc != null ? ppc * qty : null, currency });
-  }
-  if (!holdings.length) return null;
-  // El efectivo va en las tenencias (pesos y dólares, cada uno en su moneda); el MEP sirve para convertir.
-  const data: CanonicalImport = { platform: "Inviu", accountName: account, currency: "ARS", asOf, holdings, transactions: [], cash: null, fx: mep ? { ARS: mep } : null };
-  return { fileName, kind: "holdings", method: "tabular", data, warnings };
 }

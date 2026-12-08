@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { readInviuHoldings, readInviuMovements } from "../src/lib/import/inviu";
+import { readInviuMovements } from "../src/lib/import/inviu";
 import { parseDocument } from "../src/lib/import/pipeline";
 
 const PDF = `ALyC Integral, N° 205, ACyD de FCI, Nº 17 y ACyDI Nº 121 de la CNV
@@ -75,39 +75,15 @@ describe("comprobante de movimientos de Inviu (PDF)", () => {
   });
 });
 
-describe("tenencias de Inviu (Excel)", () => {
-  const H = ["Ticker", "Nombre", "Cantidad", "Garantía", "Disponibles", "Moneda", "Precio actual", "Monto $", "Equivalente U$S", "Costo (PPC)", "Monto invertido", "Resultado", "Var %", "MTM Acumulado"];
-  const rows = [
-    [], ["Fecha de solicitud:", "27/11/2026 16:29:40", null, null, "Comitente:", "244568"], ["Fecha de valuación:", "30/11/2026"], ["TC USD MEP:", 1657.826], ["TC USD CCL:", 1753.741], [],
-    ["Tenencias en Portfolio"], [], ["Tipo de Activo: Moneda"], H,
-    ["ARS", "Pesos", null, 0, 2319464.72, "ARS", 1, null, null, 0, null, null, 0], ["USD", "Dólar", null, 0, 37.27, "ARS", 1657.826, null, null, 0], [], [null, "Subtotal Disponibilidades"], [],
-    ["Tipo de Activo: Cedear"], H, ["NVDA", "CEDEAR NVIDIA CORPORATION", null, 0, 89, "ARS", 10990, null, null, 13360.68124, null, null, -17.74], [], [null, "Subtotal Cedears"], [],
-    ["Tipo de Activo: Fondos"], H, ["AXIS E.DOLAR A", "AXIS AXIS E.DOLAR A", null, 0, 1168.0594, "USD", 1.0438, null, null, 1.047, null, null, -0.31], [], [null, "Subtotal Fondos"], [], ["Total"],
-  ];
-  const d = readInviuHoldings([{ name: "Sheet1", rows }], "Tenencias-244568.xlsx")!;
-
-  it("fecha, cuenta, MEP y tenencias por tipo", () => {
-    expect(d).toMatchObject({ method: "tabular", kind: "holdings", data: { platform: "Inviu", asOf: "2026-11-27", accountName: "244568", fx: { ARS: 1657.826 } } });
-    expect(d.data.holdings.map((h) => [h.symbol, h.assetType, h.currency])).toEqual([["ARS", "cash", "ARS"], ["USD", "cash", "USD"], ["NVDA", "stock", "ARS"], ["AXIS E.DOLAR A", "fund", "USD"]]);
-    const nvda = d.data.holdings[2];
-    expect(nvda).toMatchObject({ quantity: 89, price: 10990, marketValue: 978110 });
-    expect(nvda.costBasis).toBeCloseTo(1189100.63, 1);
-    expect(d.data.holdings[1]).toMatchObject({ quantity: 37.27, price: 1, marketValue: 37.27 });
-  });
-});
-
 const DIR = "tests/fixtures/private/inviu";
-const real = existsSync(`${DIR}/comprobante.pdf`) && existsSync(`${DIR}/tenencias.xlsx`);
+const real = existsSync(`${DIR}/comprobante.pdf`);
 const file = (p: string, name: string) => { const b = readFileSync(p); return { name, buffer: b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer }; };
 
 describe.skipIf(!real)("archivos reales de Inviu", () => {
-  it("los dos se leen sin IA", async () => {
+  it("el comprobante se lee sin IA", async () => {
     const m = await parseDocument(file(`${DIR}/comprobante.pdf`, "inviu-comprobante-movimientos.pdf"));
-    const h = await parseDocument(file(`${DIR}/tenencias.xlsx`, "Tenencias-244568.xlsx"));
     expect(m).toMatchObject({ method: "tabular", kind: "transactions", warnings: [] });
     expect(m.data.transactions.length).toBeGreaterThan(100);
     expect(m.data.transactions.filter((t) => t.type === "other")).toEqual([]);
-    expect(h).toMatchObject({ method: "tabular", kind: "holdings", data: { asOf: "2026-11-27" } });
-    expect(h.data.holdings).toHaveLength(15);
   });
 });

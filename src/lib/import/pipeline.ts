@@ -13,7 +13,7 @@ export { chunkText };
 import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./dedupe";
 import { readMercadoPagoReport } from "./mercadoPago";
 import { readBinanceLedger, readBinanceStatement, STABLE } from "./binance";
-import { readInviuHoldings, readInviuMovements } from "./inviu";
+import { readInviuMovements } from "./inviu";
 import { byDateThenInflows } from "../reconcile";
 
 export interface UploadedFile {
@@ -135,8 +135,6 @@ async function readDocument(file: UploadedFile, opts: ReadOpts = {}): Promise<Pa
     // Historial de transacciones de Binance: lector propio.
     const binance = readBinanceLedger(sheets, file.name);
     if (binance) return binance;
-    const inviu = readInviuHoldings(sheets, file.name);
-    if (inviu) return inviu;
     const platform = guessPlatform(sheets);
     const res = parseSheets(sheets, file.name);
     const tabular: ParsedDocument | null = res && { fileName: file.name, kind: res.kind, method: "tabular", data: { ...res.data, platform: res.data.platform ?? platform }, warnings: res.warnings };
