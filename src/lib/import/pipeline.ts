@@ -13,7 +13,7 @@ export { chunkText };
 import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./dedupe";
 import { readMercadoPagoReport } from "./mercadoPago";
 import { readBinanceLedger, readBinanceStatement, STABLE } from "./binance";
-import { readInviuMovements } from "./inviu";
+import { readInviuMovements, readInviuStatement } from "./inviu";
 import { byDateThenInflows } from "../reconcile";
 
 export interface UploadedFile {
@@ -42,7 +42,7 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 /** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
-export const PARSER_VERSION = "2026-12-08a";
+export const PARSER_VERSION = "2026-12-08b";
 
 function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
   return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };
@@ -161,7 +161,7 @@ async function readDocument(file: UploadedFile, opts: ReadOpts = {}): Promise<Pa
     if (pdf.locked) return failed(file.name, "El PDF está protegido con contraseña. Guardalo sin contraseña (Imprimir → Guardar como PDF) o subí capturas de pantalla.", "ai");
     const text = pdf.pages.join("\n");
     // Reportes con lector propio (sin IA): más rápido y sin errores de lectura.
-    const own = readMercadoPagoReport(text, file.name) ?? readBinanceStatement(text, file.name) ?? readInviuMovements(text, file.name);
+    const own = readMercadoPagoReport(text, file.name) ?? readBinanceStatement(text, file.name) ?? readInviuStatement(text, file.name) ?? readInviuMovements(text, file.name);
     if (own) return own;
     if (text.trim().length > 300) {
       const ai = await extractWithAi({ fileName: file.name, text }, opts);
