@@ -21,6 +21,7 @@ Renta 02/11/2026 02/11/2026 Interest payment (INTR) - DISN / BPOB8 ARS -140,92
 Ingreso dividendo 02/10/2026 02/10/2026 Dividendo en efectivo / NVDA USD 0,60
 Suscripción 04/09/2026 04/09/2026 Liquidación de Suscripción / 323164 /
 AXIS E.DOLAR A USD -400,00
+Rescate 23/07/2026 24/07/2026 Liquidación de Rescate / 263648 / AXIS E. DOLAR A USD 511,63
 Depósito 04/09/2026 04/09/2026 Recibo de Cobro / 327171 USD 401,92
 Compra 23/07/2026 24/07/2026 Boleto / 2718754 / CPRA / 1 / WMT / U$S USD -579,75
 Retención 17/04/2026 17/04/2026 Amortización / S17A6 ARS
@@ -51,6 +52,7 @@ describe("comprobante de movimientos de Inviu (PDF)", () => {
     expect(by("buy", "WMT")[0]).toMatchObject({ date: "2026-07-23", amount: -579.75, currency: "USD" });
     expect(by("buy", "S16E6")[0]).toMatchObject({ amount: -3015000, currency: "ARS" });
     expect(by("buy", "AXIS E.DOLAR A")[0]).toMatchObject({ amount: -400, currency: "USD" });
+    expect(by("sell", "AXIS E.DOLAR A")[0]).toMatchObject({ amount: 511.63, currency: "USD" }); // "E. DOLAR" unificado
   });
 
   it("cauciones: solo el interés, y la colocación sin vencimiento no cuenta", () => {

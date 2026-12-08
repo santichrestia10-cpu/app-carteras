@@ -57,7 +57,8 @@ function rows(text: string): Row[] {
   return out;
 }
 
-const lastSegment = (desc: string) => desc.split("/").map((s) => s.trim()).filter(Boolean).at(-1) ?? null;
+/** Último tramo de la descripción, con el nombre del activo. Inviu a veces escribe "E. DOLAR" y otras "E.DOLAR": se unifica. */
+const lastSegment = (desc: string) => desc.split("/").map((s) => s.trim()).filter(Boolean).at(-1)?.replace(/\.\s+/g, ".").replace(/\s+/g, " ") ?? null;
 /** "Boleto / 4238906 / VENTA / 1 / WMT" → WMT. */
 const boletoSymbol = (desc: string) => desc.match(/Boleto \/ \d+ \/ [A-Z_]+ \/ \d+ \/ ([^/]+?)(?: \/|$)/)?.[1]?.trim() ?? null;
 
