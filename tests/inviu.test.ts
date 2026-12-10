@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { readInviuMovements, readInviuStatement } from "../src/lib/import/inviu";
+import { readInviuMovements, readInviuStatement, readInviuStatementSheets } from "../src/lib/import/inviu";
 import { parseDocument } from "../src/lib/import/pipeline";
 import { alreadyStored } from "../src/lib/import/dedupe";
 
@@ -259,5 +259,62 @@ Ingreso dividendo 17/04/2024 17/04/2024 Dividendo en efectivo / BYMA ARS 232,23`
     const dup = alreadyStored(fresh, stored);
     const got = [...dup].map((t) => `${t.type} ${t.symbol} ${t.amount}`).sort();
     expect(got).toEqual(["dividend BYMA 232.23", "sell PAMP 771080.58", "sell T2X4 5569.94", "tax BYMA -52.03"]);
+  });
+});
+
+describe("estado de cuenta de Inviu en Excel (Reporte de cuenta corriente)", () => {
+  const sheet = { name: "Sheet1", rows: [
+    ["Reporte de cuenta corriente"],
+    ["Busqueda por", "Fecha de liquidación", null, "Cuenta comitente", "244568"],
+    ["Rango", "1/1/2024 a 10/1/2027", null, "Cliente", "Nombre Apellido 20123456789"],
+    [],
+    ["Cuenta Corriente Consolidada"],
+    [],
+    ["Fecha de Concertación", "Fecha de Liquidación", "Descripción", "Tipo de Operación", "Ticker", "Cantidad VN", "Precio", "Import Bruto", "Importe Neto", "Saldo"],
+    ["Disponible - Cartera monetaria"],
+    ["PESOS - $"],
+    ["10/9/2025", "10/9/2025", "Recibo de Cobro / 321464", "Recibo de Cobro", "- ", "-", 0, 300000, 300000, 300000],
+    ["10/9/2025", "11/9/2025", "Boleto / 1953709 / CPRA / 1 / PAMP / $", "CPRA", "PAMP ", 35, 3592.5, -125737.5, -126604.71, 173395.29],
+    ["14/8/2025", "14/8/2025", "Boleto / 1675267 / APCOLCON / 0 / $", "APCOLCON", "$ ", "-", 0, -100000, -100000, 73395.29],
+    ["14/8/2025", "18/8/2025", "Boleto / 1675268 / APCOLFUT / 4 / $", "APCOLFUT", "$ ", "-", 0, 100500, 100450.5, 173845.79],
+    ["4/11/2025", "4/11/2025", "Boleto / 2601867 / VENTA / 0 / S16E6 / $", "VENTA", "S16E6 ", -236261, 1.15666, 273273.65, 272587.74, 446433.53],
+    ["-", "-", "Saldo al 10/01/2027", "-", "- ", "-", "-", "-", "-", 446433.53],
+    ["Dólar MEP - U$S"],
+    ["12/9/2025", "12/9/2025", "Dividendo en efectivo / MSFT", "Dividendo en efectivo", "MSFT ", "-", 0, 0, 4.71, 4.71],
+    ["-", "-", "Saldo al 10/01/2027", "-", "- ", "-", "-", "-", "-", 4.71],
+    ["Disponible - Instrumentos"],
+    ["LT REP ARG CAP V.16/01/26 - S16E6 /9340"],
+    ["13/8/2025", "18/8/2025", "Boleto / 1661615 / LIPCOMPRA / 2 / S16E6 / $", "LIPCOMPRA", "S16E6 ", 236261, 1, 236261, -237442.3, 236261],
+    ["4/11/2025", "4/11/2025", "Boleto / 2601867 / VENTA / 0 / S16E6 / $", "VENTA", "S16E6 ", -236261, 1.15666, 273273.65, 272587.74, 0],
+    ["-", "-", "Saldo al 10/01/2027", "-", "- ", "-", "-", "-", "-", 0],
+    ["PAMPA ENERGIA S,A, ESCRIT,  1 - PAMP /457"],
+    ["10/9/2025", "11/9/2025", "Boleto / 1953709 / CPRA / 1 / PAMP / $", "CPRA", "PAMP ", 35, 3592.5, 125737.5, -126604.71, 35],
+    ["-", "-", "Saldo al 10/01/2027", "-", "- ", "-", "-", "-", "-", 35],
+  ] };
+
+  it("se lee con el mismo lector que el PDF, con cantidades y precios", () => {
+    const d = readInviuStatementSheets([sheet], "inviu-voucher.xlsx")!;
+    expect(d).toMatchObject({ method: "tabular", kind: "transactions", data: { accountName: "Comitente 244568" } });
+    const t = d.data.transactions;
+    expect(t.find((x) => x.type === "buy" && x.symbol === "PAMP")).toMatchObject({ quantity: 35, price: 3592.5, amount: -126604.71 });
+    expect(t.find((x) => x.type === "sell" && x.symbol === "S16E6")).toMatchObject({ quantity: 236261, price: 1.15666 });
+    // La licitación sin cobro en la caja del período viene del libro del instrumento.
+    expect(t.find((x) => x.type === "buy" && x.symbol === "S16E6")).toMatchObject({ quantity: 236261 });
+    expect(t.find((x) => x.type === "deposit")).toMatchObject({ amount: 300000 });
+    expect(t.find((x) => x.type === "dividend")).toMatchObject({ symbol: "MSFT", amount: 4.71, currency: "USD" });
+    expect(t.filter((x) => /cauci/i.test(x.description ?? ""))).toHaveLength(1);
+  });
+
+  it("una planilla cualquiera no se confunde con el estado de cuenta", () => {
+    expect(readInviuStatementSheets([{ name: "x", rows: [["Fecha", "Ticker"], ["1/1/2026", "AL30"]] }], "x.xlsx")).toBeNull();
+  });
+});
+
+describe.skipIf(!existsSync(`${DIR}/voucher.xlsx`))("estado de cuenta real de Inviu en Excel", () => {
+  it("se lee sin IA, sin avisos y cierra con los saldos del reporte", async () => {
+    const m = await parseDocument(file(`${DIR}/voucher.xlsx`, "inviu-voucher.xlsx"));
+    expect(m).toMatchObject({ method: "tabular", kind: "transactions", warnings: [] });
+    expect(m.data.transactions.length).toBeGreaterThan(100);
+    expect(m.data.transactions.filter((t) => (t.type === "buy" || t.type === "sell") && !t.quantity)).toEqual([]);
   });
 });

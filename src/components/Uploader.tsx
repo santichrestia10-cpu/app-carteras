@@ -493,7 +493,7 @@ export default function Uploader({ portfolioId, currency, aiEnabled }: { portfol
 }
 
 /** Avisos de un archivo que piden algo al usuario. El resto son notas de cómo se leyó: van grises y plegadas. */
-const NEEDS_ACTION = /^Revis[aá]:|con dudas|indic[aá]la|no se encontr[oó] la fecha/i;
+const NEEDS_ACTION = /^Revis[aá]:|sin tipo reconocido|con dudas|indic[aá]la|no se encontr[oó] la fecha/i;
 export const needsAction = (w: string) => NEEDS_ACTION.test(w);
 
 function Warnings({ list }: { list: string[] }) {

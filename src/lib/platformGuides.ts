@@ -84,7 +84,7 @@ export const GUIDES: PlatformGuide[] = [
     portal: "https://www.inviu.com.ar/",
     files: [
       { role: "holdings", name: "Tenencias (Excel)", required: true, where: "Desde la web: Tenencias → Descargar. Ya trae los costos.", fileHint: "Tenencias-(cuenta)-(fecha).xlsx" },
-      { role: "history", name: "Estado de cuenta (PDF)", where: "Desde la web: Estado de cuenta → buscá por fecha de liquidación, desde la apertura de la cuenta hasta hoy → Descargar. Es el mejor: trae cantidades y precios de cada operación. Se lee en segundos, sin IA, por largo que sea.", fileHint: "inviu-voucher-(fecha).pdf" },
+      { role: "history", name: "Reporte de cuenta corriente (Excel o PDF)", where: "Desde la web: Portfolio → Reporte de cuenta corriente → Tipo: Liquidación, Cuenta corriente: Consolidada, Desde: la fecha de apertura de la cuenta (no la de este año), Hasta: hoy → Excel. Es el mejor: trae cantidades y precios de cada operación. Se lee en segundos, sin IA.", fileHint: "inviu-voucher-(fecha).xlsx" },
       { role: "history", name: "Comprobante de movimientos (PDF)", where: "Alternativa si no tenés el estado de cuenta: Movimientos → elegí desde la apertura de la cuenta hasta hoy → Descargar comprobante. También se lee en segundos, pero no trae cantidades.", fileHint: "inviu-comprobante-movimientos-(fecha).pdf" },
     ],
     note: "Con el estado de cuenta la app sabe cuántas unidades compraste y vendiste en cada operación. Con el comprobante de movimientos (sin cantidades) deduce qué vendiste completo comparando con las tenencias.",

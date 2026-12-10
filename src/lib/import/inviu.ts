@@ -356,3 +356,50 @@ export function readInviuStatement(text: string, fileName: string): ParsedDocume
   const data: CanonicalImport = { platform: "Inviu", accountName: account ? `Comitente ${account}` : null, currency: "ARS", asOf: asOf || null, holdings: [], transactions: tx, cash: null, fx: null };
   return { fileName, kind: "transactions", method: "tabular", data, warnings };
 }
+
+/* ───────────── Estado de cuenta en Excel ("Reporte de cuenta corriente") ───────────── */
+
+const esNum = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 10, useGrouping: true });
+const cellText = (c: unknown): string => {
+  if (c == null) return "";
+  if (c instanceof Date) return `${c.getUTCDate()}/${c.getUTCMonth() + 1}/${c.getUTCFullYear()}`;
+  if (typeof c === "number") return esNum(c);
+  return String(c).trim();
+};
+const numText = (c: unknown): string => {
+  if (typeof c === "number") return esNum(c);
+  const s = cellText(c);
+  if (!s || s === "-") return "-";
+  const n = parseNumber(s, /,\d+$/.test(s) ? "," : ".");
+  return n == null ? "-" : esNum(n);
+};
+
+/**
+ * La versión Excel del estado de cuenta de Inviu ("Reporte de cuenta corriente", botón Excel)
+ * trae las mismas secciones y columnas que el PDF. Se pasa a las mismas líneas de texto y se
+ * lee con el mismo lector, así ambos formatos dan exactamente el mismo resultado.
+ */
+export function readInviuStatementSheets(sheets: { name: string; rows: unknown[][] }[], fileName: string): ParsedDocument | null {
+  for (const s of sheets) {
+    const rows = s.rows;
+    const flat = rows.slice(0, 12).map((r) => (r ?? []).map(cellText).join(" ")).join("\n");
+    if (!/Reporte de cuenta corriente/i.test(flat) || !/Cuenta comitente/i.test(flat)) continue;
+    const account = rows.slice(0, 12).flatMap((r) => { const i = (r ?? []).findIndex((c) => /Cuenta comitente/i.test(cellText(c))); return i >= 0 ? [(r ?? []).slice(i + 1).map(cellText).find(Boolean) ?? ""] : []; })[0] ?? "";
+    const lines = [`Cuenta comitente: ${account}`, "Fecha de Concertación Fecha de Liquidación Descripción Tipo de Operación Ticker Cantidad VN Precio Importe Bruto Importe Neto Saldo"];
+    for (const r of rows) {
+      const c = (r ?? []).slice(0, 10);
+      const first = cellText(c[0]);
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(first)) {
+        const [desc, tipo, ticker] = [cellText(c[2]), cellText(c[3]) || "-", cellText(c[4]) || "-"];
+        lines.push([first, cellText(c[1]), desc, tipo, ticker, ...[5, 6, 7, 8, 9].map((i) => numText(c[i]))].join(" "));
+      } else if (first === "-" && /^Saldo al /.test(cellText(c[2]))) {
+        lines.push(`- - ${cellText(c[2])} - - - - - - ${numText(c[9])}`);
+      } else if (first && c.slice(1).every((x) => cellText(x) === "")) {
+        lines.push(first); // título de sección o de instrumento
+      }
+    }
+    const doc = readInviuStatement(lines.join("\n"), fileName);
+    if (doc) return doc;
+  }
+  return null;
+}

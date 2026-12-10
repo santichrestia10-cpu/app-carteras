@@ -14,7 +14,7 @@ import { canonSymbol, dedupeAcrossDocuments, markInternalTransfers } from "./ded
 import { readMercadoPagoReport } from "./mercadoPago";
 import { selfCheck } from "./check";
 import { readBinanceLedger, readBinanceStatement, STABLE } from "./binance";
-import { readInviuMovements, readInviuStatement } from "./inviu";
+import { readInviuMovements, readInviuStatement, readInviuStatementSheets } from "./inviu";
 import { byDateThenInflows } from "../reconcile";
 
 export interface UploadedFile {
@@ -43,7 +43,7 @@ export function fixFutureDate(doc: ParsedDocument, today = new Date().toISOStrin
 }
 
 /** Versión de los lectores: al cambiarla, lo ya leído y guardado en caché se vuelve a leer. */
-export const PARSER_VERSION = "2026-12-08b";
+export const PARSER_VERSION = "2026-12-10a";
 
 function failed(fileName: string, message: string, method: "tabular" | "ai" = "tabular"): ParsedDocument {
   return { fileName, kind: "unknown", method, data: emptyImport(), warnings: [message], failed: message };
@@ -140,6 +140,9 @@ async function readDocument(file: UploadedFile, opts: ReadOpts = {}): Promise<Pa
     // Historial de transacciones de Binance: lector propio.
     const binance = readBinanceLedger(sheets, file.name);
     if (binance) return binance;
+    // Estado de cuenta de Inviu en Excel: mismo lector que el PDF.
+    const inviu = readInviuStatementSheets(sheets, file.name);
+    if (inviu) return inviu;
     const platform = guessPlatform(sheets);
     const res = parseSheets(sheets, file.name);
     const tabular: ParsedDocument | null = res && { fileName: file.name, kind: res.kind, method: "tabular", data: { ...res.data, platform: res.data.platform ?? platform }, warnings: res.warnings };
