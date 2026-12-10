@@ -239,16 +239,19 @@ export async function currentMep(): Promise<number | null> {
 }
 
 /**
- * Dólar MEP: el valor, de dolarapi (el que más se parece al que muestran los brokers); su
- * variación del día, del AL30 en pesos sobre el AL30D en dólares. Si dolarapi no responde,
- * el valor sale también del AL30.
+ * Dólar MEP: el valor y su variación del día salen del AL30 en pesos sobre el AL30D en dólares,
+ * la misma referencia que muestran los brokers ("Ref. a cotización AL30 24hs" en Inviu). La
+ * cotización "bolsa" de dolarapi es la de venta, cerca de 1 % más alta: queda como respaldo
+ * si falta el AL30, o si el cociente se aleja más de 5 % de ella (una punta vieja o rota).
  */
-async function mepFrom(prices: Map<string, { price: number; changePct: number | null }>): Promise<{ mep: number | null; changePct: number | null }> {
+export async function mepFrom(prices: Map<string, { price: number; changePct: number | null }>, reference?: number | null): Promise<{ mep: number | null; changePct: number | null }> {
   const ars = prices.get("AL30"), usd = prices.get("AL30D");
   const ratio = ars && usd && usd.price > 0 ? ars.price / usd.price : null;
   const ok = ratio != null && ratio > 50 && ratio < 1e6;
   const changePct = ok && ars!.changePct != null && usd!.changePct != null ? (1 + ars!.changePct) / (1 + usd!.changePct) - 1 : null;
-  return { mep: (await currentMep()) ?? (ok ? ratio : null), changePct };
+  const ref = reference === undefined ? await currentMep() : reference;
+  if (ok && (ref == null || Math.abs(ratio! / ref - 1) <= 0.05)) return { mep: ratio, changePct };
+  return { mep: ref ?? (ok ? ratio : null), changePct };
 }
 
 /** Variación del dólar MEP en el día (por ejemplo +0,002 = el dólar subió 0,2 %). */
