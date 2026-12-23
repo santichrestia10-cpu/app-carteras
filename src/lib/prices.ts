@@ -300,6 +300,23 @@ export function usdChange(arsPct: number | null, mepPct: number | null): number 
 
 const CRYPTO_PLATFORM = /binance|cripto|crypto|ripio|buenbit|belo|bybit|okx|kraken|coinbase|bitso|lemon/i;
 /** ¿Este símbolo es una criptomoneda? Por el tipo de activo, o porque la cartera es de un exchange. */
+/** La plataforma es un exchange o billetera de cripto (ahí un ticker es siempre la moneda, no un homónimo de la bolsa). */
+export const isCryptoPlatform = (platform: string | null | undefined) => CRYPTO_PLATFORM.test(platform ?? "");
+
+/**
+ * Entre la cotización cripto y la de la bolsa para un mismo ticker, la que se parece al precio
+ * del documento (IBIT, el ETF de bitcoin, cuesta US$ 30; un bitcoin, US$ 90.000). Sin precio del
+ * documento: la cripto en un exchange de cripto, la de la bolsa en un broker.
+ */
+export function pickCryptoOrStock(crypto: Quote | undefined, stock: Quote | undefined, documentPrice: number | null, cryptoPlatform: boolean): Quote | undefined {
+  if (!crypto || !stock) return crypto ?? (cryptoPlatform ? undefined : stock);
+  if (documentPrice && documentPrice > 0) {
+    const off = (q: Quote) => Math.abs(Math.log(q.price / documentPrice));
+    return off(crypto) <= off(stock) ? crypto : stock;
+  }
+  return cryptoPlatform ? crypto : stock;
+}
+
 export function isCryptoPosition(assetType: string | null | undefined, platform: string | null | undefined): boolean {
   return assetType === "crypto" || CRYPTO_PLATFORM.test(platform ?? "");
 }

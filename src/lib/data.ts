@@ -4,8 +4,8 @@ import "server-only";
  * Todo con el cliente del usuario: la seguridad por fila filtra lo ajeno.
  */
 import type { AssetType, Holding, Transaction, TxType } from "./model";
-import { benchmarkValue, buildState, netContributions, value, withCashFx, type Valuation } from "./portfolio";
-import { getArQuotes, getCloses, getCryptoQuotes, getMepChange, getQuotes, isCryptoPosition } from "./prices";
+import { benchmarkValue, buildState, netContributions, value, withCashFx, type Quote, type Valuation } from "./portfolio";
+import { getArQuotes, getCloses, getCryptoQuotes, getMepChange, getQuotes, isCryptoPlatform, isCryptoPosition, pickCryptoOrStock } from "./prices";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "./supabase/server";
 import { isLocalListing, normCurrency } from "./fx";
@@ -107,7 +107,10 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean; cli
     .filter((p) => p.assetType !== "cash" && !isLocalListing(p.currency, portfolio.base_currency) && /^[A-Z0-9.\-]{1,15}$/.test(p.symbol));
   // Las criptos tienen su propia fuente: el mismo ticker en la bolsa es otro instrumento.
   const crypto = quotable.filter((p) => isCryptoPosition(p.assetType, portfolio.platform)).map((p) => p.symbol);
-  const symbols = quotable.filter((p) => !crypto.includes(p.symbol) && p.symbol.length <= 12).map((p) => p.symbol);
+  // En un broker (no un exchange de cripto) un activo marcado como cripto puede ser un ETF que la
+  // sigue (IBIT, FBTC): se piden las dos cotizaciones y gana la que se parece al precio del documento.
+  const cryptoPlatform = isCryptoPlatform(portfolio.platform);
+  const symbols = quotable.filter((p) => (cryptoPlatform ? !crypto.includes(p.symbol) : true) && p.symbol.length <= 12).map((p) => p.symbol);
   // Lo que cotiza en pesos: precio en vivo de BYMA pasado a dólares (solo carteras en USD).
   const arPositions = portfolio.base_currency === "USD"
     ? state.positions.filter((p) => p.assetType !== "cash" && normCurrency(p.currency) === "ARS")
@@ -123,9 +126,16 @@ export async function loadPortfolio(id: string, opts: { benchmark?: boolean; cli
     getCryptoQuotes(crypto),
     arsCash ? getMepChange() : Promise.resolve(null),
   ]);
-  // Sin la cotización de una cripto se usa el precio del documento, nunca el de un homónimo en la bolsa.
+  // Lo marcado como cripto: en un exchange, solo su cotización cripto (nunca un homónimo de la bolsa);
+  // en un broker, la cotización (cripto o bolsa) que se parece al precio del documento.
   const stockQuotes = Object.fromEntries(Object.entries(quotes).filter(([s]) => !crypto.includes(s)));
-  const valuation = withCashFx(value(state, { ...stockQuotes, ...arQuotes, ...cryptoQuotes }), arsCash, mepPct);
+  const cryptoPicked: Record<string, Quote> = {};
+  for (const p of quotable) {
+    if (!crypto.includes(p.symbol)) continue;
+    const q = pickCryptoOrStock(cryptoQuotes[p.symbol], quotes[p.symbol], p.lastKnownPrice, cryptoPlatform);
+    if (q) cryptoPicked[p.symbol] = q;
+  }
+  const valuation = withCashFx(value(state, { ...stockQuotes, ...arQuotes, ...cryptoPicked }), arsCash, mepPct);
   const net = contributions ? valuation.total - contributions : null;
   const bench = wantBench ? benchmarkValue(flows, (d) => closes[d] ?? null, quotes[portfolio.benchmark]?.price ?? null) : null;
 
