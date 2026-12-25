@@ -210,18 +210,19 @@ export async function getSeries(symbols: string[], from: string, to: string, bud
 
 const AR_LISTS = ["arg_cedears", "arg_stocks", "arg_bonds", "arg_notes", "arg_corp"];
 
-async function arPrices(): Promise<Map<string, { price: number; changePct: number | null }>> {
-  const out = new Map<string, { price: number; changePct: number | null }>();
+type ArPrice = { price: number; changePct: number | null; bid?: number | null; ask?: number | null };
+async function arPrices(): Promise<Map<string, ArPrice>> {
+  const out = new Map<string, ArPrice>();
   const lists = await Promise.all(AR_LISTS.map(async (l) => {
     try {
       const res = await fetch(`https://data912.com/live/${l}`, { next: { revalidate: 300 } });
-      return res.ok ? ((await res.json()) as { symbol?: string; c?: number; pct_change?: number }[]) : [];
+      return res.ok ? ((await res.json()) as { symbol?: string; c?: number; pct_change?: number; px_bid?: number; px_ask?: number }[]) : [];
     } catch {
       return [];
     }
   }));
   for (const list of lists) for (const r of list) {
-    if (r.symbol && r.c && r.c > 0 && !out.has(r.symbol)) out.set(r.symbol, { price: r.c, changePct: r.pct_change != null ? r.pct_change / 100 : null });
+    if (r.symbol && r.c && r.c > 0 && !out.has(r.symbol)) out.set(r.symbol, { price: r.c, changePct: r.pct_change != null ? r.pct_change / 100 : null, bid: r.px_bid || null, ask: r.px_ask || null });
   }
   return out;
 }
@@ -248,11 +249,16 @@ export async function currentMep(): Promise<number | null> {
  * coinciden (5 %), se usa el AL30; si no, el que esté más cerca de dolarapi. dolarapi queda solo
  * de respaldo cuando no hay bonos: sus puntas se abren mucho con poco volumen y no son confiables.
  */
-export async function mepFrom(prices: Map<string, { price: number; changePct: number | null }>, reference?: number | null): Promise<{ mep: number | null; changePct: number | null }> {
+export async function mepFrom(prices: Map<string, ArPrice>, reference?: number | null): Promise<{ mep: number | null; changePct: number | null }> {
   const pair = (a: string, d: string) => {
     const ars = prices.get(a), usd = prices.get(d);
-    const ratio = ars && usd && usd.price > 0 ? ars.price / usd.price : null;
-    if (ratio == null || !(ratio > 50 && ratio < 1e6)) return null;
+    const last = ars && usd && usd.price > 0 ? ars.price / usd.price : null;
+    if (last == null || !(last > 50 && last < 1e6)) return null;
+    // Inviu usa la punta compradora del bono en pesos sobre la vendedora en dólares (el 25/12/2026:
+    // 87.600 / 53,50 = 1.637,38, exacto). Si las puntas faltan o se alejan más de 3 % del último
+    // operado, el último operado.
+    const book = ars!.bid && usd!.ask ? ars!.bid / usd!.ask : null;
+    const ratio = book && Math.abs(book / last - 1) <= 0.03 ? book : last;
     const changePct = ars!.changePct != null && usd!.changePct != null ? (1 + ars!.changePct) / (1 + usd!.changePct) - 1 : null;
     return { mep: ratio, changePct };
   };
