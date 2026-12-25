@@ -232,26 +232,36 @@ export async function currentMep(): Promise<number | null> {
     const res = await fetch("https://dolarapi.com/v1/dolares/bolsa", { next: { revalidate: 300 } });
     if (!res.ok) return null;
     const d = (await res.json()) as { compra?: number; venta?: number };
-    return Number(d.venta || d.compra) || null;
+    const compra = Number(d.compra) || null, venta = Number(d.venta) || null;
+    // Con poco volumen (feriados, fin de año) las puntas se abren: el 25/12/2026 dio compra 1.597 y
+    // venta 1.928,8. Con una brecha de más de 3 % se usa el punto medio.
+    if (compra && venta && venta / compra - 1 > 0.03) return (compra + venta) / 2;
+    return venta ?? compra;
   } catch {
     return null;
   }
 }
 
 /**
- * Dólar MEP: el valor y su variación del día salen del AL30 en pesos sobre el AL30D en dólares,
- * la misma referencia que muestran los brokers ("Ref. a cotización AL30 24hs" en Inviu). La
- * cotización "bolsa" de dolarapi es la de venta, cerca de 1 % más alta: queda como respaldo
- * si falta el AL30, o si el cociente se aleja más de 5 % de ella (una punta vieja o rota).
+ * Dólar MEP: AL30 en pesos sobre AL30D en dólares, la referencia que muestran los brokers
+ * ("Ref. a cotización AL30 24hs" en Inviu). El GD30/GD30D sirve de control: si los dos cocientes
+ * coinciden (5 %), se usa el AL30; si no, el que esté más cerca de dolarapi. dolarapi queda solo
+ * de respaldo cuando no hay bonos: sus puntas se abren mucho con poco volumen y no son confiables.
  */
 export async function mepFrom(prices: Map<string, { price: number; changePct: number | null }>, reference?: number | null): Promise<{ mep: number | null; changePct: number | null }> {
-  const ars = prices.get("AL30"), usd = prices.get("AL30D");
-  const ratio = ars && usd && usd.price > 0 ? ars.price / usd.price : null;
-  const ok = ratio != null && ratio > 50 && ratio < 1e6;
-  const changePct = ok && ars!.changePct != null && usd!.changePct != null ? (1 + ars!.changePct) / (1 + usd!.changePct) - 1 : null;
+  const pair = (a: string, d: string) => {
+    const ars = prices.get(a), usd = prices.get(d);
+    const ratio = ars && usd && usd.price > 0 ? ars.price / usd.price : null;
+    if (ratio == null || !(ratio > 50 && ratio < 1e6)) return null;
+    const changePct = ars!.changePct != null && usd!.changePct != null ? (1 + ars!.changePct) / (1 + usd!.changePct) - 1 : null;
+    return { mep: ratio, changePct };
+  };
+  const al = pair("AL30", "AL30D"), gd = pair("GD30", "GD30D");
+  if (al && (!gd || Math.abs(al.mep / gd.mep - 1) <= 0.05)) return al;
   const ref = reference === undefined ? await currentMep() : reference;
-  if (ok && (ref == null || Math.abs(ratio! / ref - 1) <= 0.05)) return { mep: ratio, changePct };
-  return { mep: ref ?? (ok ? ratio : null), changePct };
+  if (al && gd) return ref && Math.abs(gd.mep / ref - 1) < Math.abs(al.mep / ref - 1) ? gd : al;
+  if (gd) return gd;
+  return { mep: ref ?? null, changePct: null };
 }
 
 /** Variación del dólar MEP en el día (por ejemplo +0,002 = el dólar subió 0,2 %). */

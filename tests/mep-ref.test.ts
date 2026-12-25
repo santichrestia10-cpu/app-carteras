@@ -3,18 +3,21 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ unstable_cache: (f: unknown) => f }));
 import { mepFrom } from "../src/lib/prices";
 
-const px = (al30: number, al30d: number) => new Map([["AL30", { price: al30, changePct: 0.007 }], ["AL30D", { price: al30d, changePct: 0.0065 }]]);
+type P = Map<string, { price: number; changePct: number | null }>;
+const px = (o: Record<string, number>): P => new Map(Object.entries(o).map(([k, v]) => [k, { price: v, changePct: 0.001 }]));
 
 describe("dólar MEP de referencia", () => {
-  it("usa el AL30 sobre el AL30D, como los brokers, y no la punta vendedora de dolarapi", async () => {
-    const r = await mepFrom(px(84900, 51.21), 1674.4);
-    expect(r.mep).toBeCloseTo(1657.88, 1);
-    expect(r.changePct).toBeCloseTo(1.007 / 1.0065 - 1, 6);
+  it("usa el AL30 sobre el AL30D, como los brokers", async () => {
+    expect((await mepFrom(px({ AL30: 84900, AL30D: 51.21 }), 1674.4)).mep).toBeCloseTo(1657.88, 1);
   });
-  it("si el cociente se aleja más de 5 % de dolarapi (punta rota), usa dolarapi", async () => {
-    expect((await mepFrom(px(84900, 40), 1674.4)).mep).toBe(1674.4);
+  it("feriado del 25/12: dolarapi con puntas abiertas (venta 1.928,8) no pisa al AL30", async () => {
+    const r = await mepFrom(px({ AL30: 88550, AL30D: 53.19, GD30: 91660, GD30D: 55.86 }), 1928.8);
+    expect(r.mep).toBeCloseTo(1664.8, 0);
   });
-  it("sin AL30, dolarapi; sin nada, null", async () => {
+  it("si AL30 y GD30 no coinciden, el más cercano a dolarapi", async () => {
+    expect((await mepFrom(px({ AL30: 84900, AL30D: 30, GD30: 91660, GD30D: 55.86 }), 1650)).mep).toBeCloseTo(1640.9, 0);
+  });
+  it("sin bonos, dolarapi; sin nada, null", async () => {
     expect((await mepFrom(new Map(), 1674.4)).mep).toBe(1674.4);
     expect((await mepFrom(new Map(), null)).mep).toBeNull();
   });
